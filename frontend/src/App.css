@@ -12,7 +12,8 @@
   --text-body: #374151;
   --shadow-sm: 0 2px 8px rgba(17, 24, 39, 0.08);
   --shadow-md: 0 10px 24px rgba(17, 24, 39, 0.12);
-  --radius: 16px;
+  --shadow-blue: 0 16px 36px rgba(31, 111, 235, 0.28);
+  --radius: 20px;
 }
 
 body {
@@ -139,7 +140,7 @@ body {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
 /* Cards */
@@ -261,6 +262,7 @@ body {
 }
 .login-card {
   border-radius: var(--radius);
+  box-shadow: var(--shadow-blue) !important;
 }
 .login-card .card-body {
   backdrop-filter: saturate(140%) blur(8px);
@@ -269,7 +271,7 @@ body {
 .brand-mark {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: 14px;
   background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
   color: #fff;
   box-shadow: 0 10px 26px rgba(79, 70, 229, 0.25);
@@ -320,4 +322,52 @@ body {
   height: 8px;
   border-radius: 50%;
   border: 1px solid #dee2e6;
+}
+.brand-logo {
+  width: clamp(56px, 9vw, 96px);
+  height: clamp(56px, 9vw, 96px);
+  display: block;
+}
+.brand-mark img.brand-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+/* Tamaños mayores en login */
+.login-hero .brand-mark {
+  width: clamp(80px, 12vw, 110px);
+  height: clamp(80px, 12vw, 110px);
+}
+.login-card .brand-mark {
+  width: clamp(64px, 10vw, 84px);
+  height: clamp(64px, 10vw, 84px);
+}
+.login-hero .brand-title {
+  font-size: clamp(24px, 3vw, 34px);
+}
+.login-card .brand-title {
+  font-size: clamp(20px, 2.5vw, 28px);
+}
+
+/* Banner completo del logo (para hero) */
+.brand-banner {
+  width: clamp(220px, 24vw, 340px);
+  height: auto;
+  display: block;
+  border-radius: 16px;
+  box-shadow: var(--shadow-md);
+  object-fit: contain;
+  background: transparent;
+}
+
+.brand-banner-sm {
+  width: clamp(160px, 22vw, 240px);
+  height: auto;
+  display: inline-block;
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  object-fit: contain;
+  background: transparent;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Container, Card, Form, Row, Col, Button, Alert } from 'react-bootstrap';
+import { Container, Card, Form, Row, Col, Button } from 'react-bootstrap';
+import AutoDismissAlert from '../common/AutoDismissAlert.jsx';
 import api from '../../services/api';
 
 const RegistrarEstudiante = ({ onBack }) => {
@@ -90,15 +91,45 @@ const RegistrarEstudiante = ({ onBack }) => {
 
   return (
     <Container className="py-4">
+      {(error || warning || exito) && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            {error && (
+              <AutoDismissAlert variant="danger" delay={4000} onClose={() => setError('')}>
+                {error}
+              </AutoDismissAlert>
+            )}
+            {warning && (
+              <AutoDismissAlert variant="warning" delay={4000} onClose={() => setWarning('')}>
+                {warning}
+              </AutoDismissAlert>
+            )}
+            {exito && (
+              <AutoDismissAlert variant="success" delay={4000} onClose={() => setExito('')}>
+                {exito}
+              </AutoDismissAlert>
+            )}
+          </div>
+        </div>
+      )}
       <Button variant="link" className="mb-2" onClick={onBack}>
         ← Volver
       </Button>
       <Card className="shadow-sm border-0">
         <Card.Header className="bg-white fw-semibold">Registrar Estudiante</Card.Header>
         <Card.Body>
-          {error && <Alert variant="danger" className="mb-3">{error}</Alert>}
-          {warning && <Alert variant="warning" className="mb-3">{warning}</Alert>}
-          {exito && <Alert variant="success" className="mb-3">{exito}</Alert>}
+          {/* Mensajes movidos al overlay superior */}
           <Form onSubmit={handleSubmit}>
             <Row className="mb-3">
               <Col md={4}>

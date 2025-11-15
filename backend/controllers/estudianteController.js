@@ -71,6 +71,35 @@ exports.getResponsables = async (req, res) => {
   }
 };
 
+// Asignaturas del estudiante (año lectivo actual)
+exports.getAsignaturasEstudiante = async (req, res) => {
+  try {
+    const { id } = req.params; // id_estudiante
+    const query = `
+      SELECT 
+        a.id_asignatura AS codigo,
+        a.nombre AS nombre,
+        d.id_docente,
+        CONCAT_WS(' ', pd.primer_nombre, pd.segundo_nombre, pd.primer_apellido, pd.segundo_apellido) AS profesor
+      FROM estudiante e
+      LEFT JOIN matricula m ON e.id_estudiante = m.id_estudiante 
+        AND m.anio_lectivo = YEAR(CURDATE())
+      LEFT JOIN curso c ON m.id_curso = c.id_curso
+      LEFT JOIN grado g ON c.id_grado = g.id_grado
+      LEFT JOIN asignatura a ON g.id_grado = a.id_grado AND a.activo = 1
+      LEFT JOIN docente d ON c.id_docente = d.id_docente
+      LEFT JOIN persona pd ON d.id_persona = pd.id_persona
+      WHERE e.id_estudiante = ?
+      ORDER BY a.nombre
+    `;
+    const [rows] = await pool.execute(query, [id]);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) {
+    console.error('Error getAsignaturasEstudiante:', error);
+    res.status(500).json({ error: 'Error en el servidor' });
+  }
+};
+
 // Buscar estudiante por documento
 exports.buscarPorDocumento = async (req, res) => {
   try {

@@ -11,7 +11,10 @@ backend/dist/
 backend/build/
 
 # Environment files
+.env
+.env.*
 backend/.env
+backend/.env.*
 
 # Logs and caches
 **/*.log

@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { Container, Row, Col, Card, Table, Spinner, Alert, Button, Form, Modal, ProgressBar } from 'react-bootstrap';
+import AutoDismissAlert from '../common/AutoDismissAlert.jsx';
 import api from '../../services/api';
 
 const Recuperaciones = ({ onBack }) => {
@@ -167,6 +168,33 @@ const Recuperaciones = ({ onBack }) => {
 
   return (
     <Container className="py-4">
+      {(error || pageInfo) && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            {error && (
+              <AutoDismissAlert variant="danger" delay={4000} onClose={() => setError('')}>
+                {error}
+              </AutoDismissAlert>
+            )}
+            {pageInfo && (
+              <AutoDismissAlert variant="info" delay={4000} onClose={() => setPageInfo('')}>
+                {pageInfo}
+              </AutoDismissAlert>
+            )}
+          </div>
+        </div>
+      )}
       <Row className="mb-3 align-items-center">
         <Col>
           <h5 className="mb-1">Solicitudes de Recuperación de Contraseña</h5>
@@ -193,16 +221,7 @@ const Recuperaciones = ({ onBack }) => {
         </Col>
       </Row>
 
-      {error && (
-        <Alert variant="danger" className="mb-3" onClose={() => setError('')} dismissible>
-          {error}
-        </Alert>
-      )}
-      {pageInfo && (
-        <Alert variant="info" className="mb-3" onClose={() => setPageInfo('')} dismissible>
-          {pageInfo}
-        </Alert>
-      )}
+      {/* Mensajes movidos al overlay superior */}
 
       <Card className="shadow-sm border-0 mb-4">
         <Card.Header className="bg-white fw-semibold d-flex align-items-center justify-content-between">
@@ -249,13 +268,25 @@ const Recuperaciones = ({ onBack }) => {
                               // marcar como atendido localmente
                               // no lo movemos de pendientes, este botón sólo envía correo
                               if (resp.previewUrl) {
-                                setPageInfo(`Correo de prueba enviado (Ethereal). Enlace: ${resp.previewUrl}`);
+                                setPageInfo(
+                                  <>
+                                    <i className="bi bi-envelope-paper me-2"></i>
+                                    Correo de prueba enviado (Ethereal). Enlace:{' '}
+                                    <a href={resp.previewUrl} target="_blank" rel="noreferrer">abrir</a>
+                                  </>
+                                );
+                              } else {
+                                const statusTxt = resp.emailStatus ? ` • Estado: ${resp.emailStatus}` : '';
+                                setPageInfo(`Solicitud atendida correctamente${statusTxt}.`);
                               }
+                              // refrescar listas para que desaparezca de pendientes (backend cambia a 'atendido')
+                              await cargar(filtroTipo);
                             } else {
                               setError(resp.error || 'No se pudo atender la solicitud');
                             }
                           } catch (e) {
-                            setError(e.message || 'Error al atender la solicitud');
+                            const baseMsg = e?.message ? String(e.message) : 'Error al atender la solicitud';
+                            setError(`${baseMsg} (PATCH /api/usuarios/recuperaciones/${it.id_recuperacion}/atender)`);
                           }
                         }}>
                           <i className="bi bi-check2-circle me-1"></i>

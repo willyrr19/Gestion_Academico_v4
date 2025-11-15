@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Container, Row, Col, Card, Table, Button, Badge, Alert, Tabs, Tab, Spinner, Form, ListGroup } from 'react-bootstrap';
+import AutoDismissAlert from './common/AutoDismissAlert';
 import api from '../services/api';
 import CardStat from './ui/CardStat';
 
 const DashboardEstudiante = ({ usuario }) => {
   const [loading, setLoading] = useState(true);
+  const [noti, setNoti] = useState({ variant: 'info', message: '', delay: 4000 });
+  const notify = (variant, message, delay = 4000) => setNoti({ variant, message, delay });
   const [calificaciones, setCalificaciones] = useState([]);
   const [infoEstudiante, setInfoEstudiante] = useState(null);
   const [responsables, setResponsables] = useState([]);
@@ -39,13 +42,22 @@ const DashboardEstudiante = ({ usuario }) => {
   const cargarDatos = async () => {
     try {
       setLoading(true);
-      const info = await api.getEstudianteInfo(usuario.id);
+      let idEst = usuario?.id_estudiante || null;
+      if (!idEst && usuario?.documento) {
+        try {
+          const busc = await api.buscarEstudiantePorDocumento(usuario.documento);
+          if (busc?.success && busc.estudiante?.id_estudiante) idEst = busc.estudiante.id_estudiante;
+        } catch (_) {}
+      }
+      if (!idEst) { notify('danger', 'No se pudo determinar el estudiante de la sesión'); setLoading(false); return; }
+      const info = await api.getEstudianteInfo(idEst);
       setInfoEstudiante(info);
 
       if (info.id_matricula) {
         const notas = await api.getCalificaciones(info.id_matricula);
         setCalificaciones(notas);
       }
+
 
       const resp = await api.getResponsables(usuario.id);
       setResponsables(resp);
@@ -70,6 +82,13 @@ const DashboardEstudiante = ({ usuario }) => {
           if (localFoto) setFotoUrl(localFoto);
         }
       }
+      // Chequeo de discrepancia de documento
+      try {
+        const docToken = usuario?.documento || '';
+        if (docToken && info?.numero_identificacion && String(docToken) !== String(info.numero_identificacion)) {
+          notify('warning', `Advertencia: documento mostrado (${info.numero_identificacion}) difiere del asociado a la sesión (${docToken}).`);
+        }
+      } catch (_) {}
     } catch (error) {
       console.error('Error al cargar datos:', error);
     } finally {
@@ -118,12 +137,13 @@ const DashboardEstudiante = ({ usuario }) => {
   const responderMensaje = async () => {
     try {
       if (!convSel || !msgTexto.trim()) {
-        alert('Escriba un mensaje');
+        notify('warning', 'Escriba un mensaje antes de enviar');
         return;
       }
+      notify('info', 'Procesando su solicitud...');
       setMsgEnviando(true);
       const idP = idPersona || usuario.id_persona_est || usuario.id;
-      await api.enviarMensaje({
+      const sendRes = await api.enviarMensaje({
         id_conversacion: convSel.id_conversacion,
         remitente_persona_id: idP,
         contenido: msgTexto,
@@ -133,8 +153,23 @@ const DashboardEstudiante = ({ usuario }) => {
       setMsgAdjuntoUrl('');
       await abrirConversacion(convSel);
       await cargarInboxMensajes();
+      if (sendRes && sendRes.previewUrl) {
+        notify(
+          'success',
+          (
+            <>
+              <i className="bi bi-envelope-paper me-2"></i>
+              Respuesta enviada y notificada. Vista de correo (pruebas):{' '}
+              <a href={sendRes.previewUrl} target="_blank" rel="noreferrer">abrir</a>
+            </>
+          ),
+          6000
+        );
+      } else {
+        notify('success', 'Respuesta enviada y notificada');
+      }
     } catch (e) {
-      alert(e.message || 'Error enviando respuesta');
+      notify('danger', (e?.message ? e.message : 'No se pudo completar la acción: error enviando respuesta'));
     } finally {
       setMsgEnviando(false);
     }
@@ -165,7 +200,7 @@ const DashboardEstudiante = ({ usuario }) => {
 
   const agregarItemAgenda = () => {
     if (!agendaTitulo.trim() || !agendaAsignatura) {
-      alert('Ingrese un título y seleccione asignatura');
+      notify('warning', 'Ingrese un título y seleccione asignatura');
       return;
     }
     const nuevo = {
@@ -186,12 +221,17 @@ const DashboardEstudiante = ({ usuario }) => {
   };
 
   const borrarAgendaItem = (id) => {
+    if (!window.confirm('¿Está seguro que desea eliminar esta tarea?')) {
+      notify('warning', 'Operación cancelada por el usuario');
+      return;
+    }
     const items = agendaItems.filter(i => i.id !== id);
     guardarAgendaLocal(items);
+    notify('success', 'Tarea eliminada correctamente');
   };
 
   const exportarAgendaCSV = () => {
-    if (!agendaItems.length) { alert('No hay tareas para exportar'); return; }
+    if (!agendaItems.length) { notify('info', 'No hay tareas para exportar'); return; }
     let csv = 'Titulo,Asignatura,Fecha,Prioridad,Completado\n';
     agendaItems.forEach(i => {
       csv += `${i.titulo.replace(/,/g,' ')},${i.asignatura},${i.fecha},${i.prioridad},${i.completado ? 'Sí' : 'No'}\n`;
@@ -211,8 +251,10 @@ const DashboardEstudiante = ({ usuario }) => {
     return (sum / calificaciones.length).toFixed(2);
   };
 
+
   const descargarBoletin = async () => {
     try {
+      notify('info', 'Procesando su solicitud...');
       const cfg = await api.getConfiguracion();
       const year = new Date().getFullYear();
       const nombreInst = cfg?.nombre_institucion || 'Institución Educativa';
@@ -221,30 +263,44 @@ const DashboardEstudiante = ({ usuario }) => {
 
       const estilos = `
         <style>
-          body { font-family: Arial, sans-serif; margin: 30px; color: #333; }
-          .header { text-align: center; margin-bottom: 10px; }
-          .header h1 { margin: 0; font-size: 22px; }
-          .header p { margin: 2px 0; font-size: 12px; color: #666; }
-          .titulo { text-align: center; margin: 10px 0 20px; font-size: 18px; font-weight: bold; }
-          .info { margin-bottom: 12px; font-size: 13px; }
-          .info span { display: inline-block; margin-right: 20px; }
-          table { width: 100%; border-collapse: collapse; font-size: 12px; }
-          th, td { border: 1px solid #ccc; padding: 6px; }
-          th { background: #f5f5f5; }
-          .aprobado { color: #198754; font-weight: bold; }
-          .reprobado { color: #dc3545; font-weight: bold; }
-          .footer { margin-top: 30px; font-size: 11px; color: #666; text-align: right; }
+          body { font-family: Arial, sans-serif; margin: 24px; color: #333; }
+          .logo-left, .logo-right { position: fixed; top: 24px; }
+          .logo-left { left: 24px; width: 80px; }
+          .logo-right { right: 24px; width: 160px; }
+          .logo-left img, .logo-right img { display:block; width:100%; height:auto; }
+          .logo-left::after { content:''; position:absolute; inset:0; background:#0a56aa; mix-blend-mode:multiply; opacity:0.35; pointer-events:none; }
+          .header { text-align: center; margin-bottom: 4px; }
+          .header h1 { margin: 0; font-size: 18px; text-transform: uppercase; }
+          .subheader { text-align: center; font-size: 11px; color: #555; margin-bottom: 8px; }
+          .titulo { text-align: center; margin: 8px 0 12px; font-size: 14px; font-weight: bold; text-transform: uppercase; }
+          .info { margin-bottom: 10px; font-size: 12px; }
+          .info span { display: inline-block; margin-right: 16px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          th, td { border: 1px solid #777; padding: 6px; }
+          thead th { background: #efefef; }
+          .small { font-size: 11px; }
+          .firma { margin-top: 24px; display: flex; justify-content: space-between; font-size: 12px; }
+          .firma .linea { border-top: 1px solid #000; width: 220px; margin-top: 28px; }
+          .footer { margin-top: 12px; font-size: 10px; color: #666; }
         </style>
       `;
-
-      const filas = calificaciones.map((cal) => {
+      const marcaAgua = `
+        <style>
+          @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+          body::before { content: ''; position: fixed; inset: 0; background: url('/edusav-crest.jpg') no-repeat center; background-size: 60%; opacity: 0.08; z-index: 0; pointer-events: none; }
+          .page-content { position: relative; z-index: 1; }
+        </style>
+      `;
+      const lista = calificaciones.filter(c => {
+        const e = String(c.estado || '').toLowerCase();
+        return e === 'aprobado' || e === 'reprobado';
+      });
+      const filas = lista.map((cal) => {
         const estadoText = cal.estado || 'Pendiente';
-        const estadoClass = cal.estado === 'Aprobado' 
-          ? 'aprobado' 
-          : (cal.estado === 'Reprobado' ? 'reprobado' : '');
+        const estadoClass = cal.estado === 'Aprobado' ? 'aprobado' : (cal.estado === 'Reprobado' ? 'reprobado' : '');
         return `
           <tr>
-            <td><strong>${cal.asignatura}</strong></td>
+            <td class="small"><strong>${cal.asignatura}</strong></td>
             <td style="text-align:center">${cal.periodo1 ?? '-'}</td>
             <td style="text-align:center">${cal.periodo2 ?? '-'}</td>
             <td style="text-align:center">${cal.periodo3 ?? '-'}</td>
@@ -261,18 +317,21 @@ const DashboardEstudiante = ({ usuario }) => {
           <head>
             <meta charset="utf-8" />
             ${estilos}
+            ${marcaAgua}
             <title>Boletín académico</title>
           </head>
           <body>
-            <div class="header">
-              <h1>${nombreInst}</h1>
-              <p>${direccionInst}${telefonoInst ? ' • ' + telefonoInst : ''}</p>
+            <div class="page-content">
+            <div class="header"><h1>${nombreInst}</h1></div>
+            <div class="subheader">${direccionInst}${telefonoInst ? ' • ' + telefonoInst : ''}</div>
+            <div class="titulo">BOLETÍN DE CALIFICACIONES</div>
+            <div class="info">
+              <span><strong>Año:</strong> ${year}</span>
+              <span><strong>Grado/Grupo:</strong> ${infoEstudiante?.grado || ''} ${infoEstudiante?.grupo || ''}</span>
             </div>
-            <div class="titulo">BOLETÍN ACADÉMICO — Año lectivo ${year}</div>
             <div class="info">
               <span><strong>Estudiante:</strong> ${infoEstudiante?.nombre_completo || ''}</span>
               <span><strong>Documento:</strong> ${infoEstudiante?.numero_identificacion || ''}</span>
-              <span><strong>Grado/Grupo:</strong> ${infoEstudiante?.grado || ''} ${infoEstudiante?.grupo || ''}</span>
             </div>
             <table>
               <thead>
@@ -290,7 +349,18 @@ const DashboardEstudiante = ({ usuario }) => {
                 ${filas || '<tr><td colspan="7" style="text-align:center">Sin calificaciones registradas</td></tr>'}
               </tbody>
             </table>
+            <div class="firma">
+              <div>
+                <div class="linea"></div>
+                <div>Vb. Coordinador</div>
+              </div>
+              <div>
+                <div class="linea"></div>
+                <div>Director de Grupo</div>
+              </div>
+            </div>
             <div class="footer">Generado: ${new Date().toLocaleString()}</div>
+            </div>
             <script>
               window.onload = function() { window.print(); };
             </script>
@@ -305,7 +375,7 @@ const DashboardEstudiante = ({ usuario }) => {
       w.document.close();
     } catch (e) {
       console.error('Error generando boletín:', e);
-      alert('No se pudo generar el boletín. Intente nuevamente.');
+      notify('danger', 'No se pudo completar la acción: no fue posible generar el boletín');
     }
   };
 
@@ -313,7 +383,7 @@ const DashboardEstudiante = ({ usuario }) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      alert('Seleccione una imagen válida');
+      notify('warning', 'Seleccione una imagen válida');
       return;
     }
     const reader = new FileReader();
@@ -341,6 +411,7 @@ const DashboardEstudiante = ({ usuario }) => {
 
   const descargarConstancia = async () => {
     try {
+      notify('info', 'Procesando su solicitud...');
       const cfg = await api.getConfiguracion();
       const year = new Date().getFullYear();
       const nombreInst = cfg?.nombre_institucion || 'Institución Educativa';
@@ -350,6 +421,11 @@ const DashboardEstudiante = ({ usuario }) => {
       const estilos = `
         <style>
           body { font-family: Arial, sans-serif; margin: 30px; color: #333; }
+          .logo-left, .logo-right { position: fixed; top: 24px; }
+          .logo-left { left: 24px; width: 80px; }
+          .logo-right { right: 24px; width: 160px; }
+          .logo-left img, .logo-right img { display:block; width:100%; height:auto; }
+          .logo-left::after { content:''; position:absolute; inset:0; background:#0a56aa; mix-blend-mode:multiply; opacity:0.35; pointer-events:none; }
           .header { text-align: center; margin-bottom: 10px; }
           .header h1 { margin: 0; font-size: 22px; }
           .header p { margin: 2px 0; font-size: 12px; color: #666; }
@@ -361,6 +437,13 @@ const DashboardEstudiante = ({ usuario }) => {
           .firma .linea { border-top: 1px solid #000; width: 240px; margin: 0 auto; }
         </style>
       `;
+      const marcaAgua = `
+        <style>
+          @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+          body::before { content: ''; position: fixed; inset: 0; background: url('/edusav-crest.jpg') no-repeat center; background-size: 60%; opacity: 0.08; z-index: 0; pointer-events: none; }
+          .page-content { position: relative; z-index: 1; }
+        </style>
+      `;
 
       const gradoGrupo = `${infoEstudiante?.grado || ''} ${infoEstudiante?.grupo || ''}`.trim();
 
@@ -370,9 +453,11 @@ const DashboardEstudiante = ({ usuario }) => {
           <head>
             <meta charset="utf-8" />
             ${estilos}
+            ${marcaAgua}
             <title>Constancia de estudio</title>
           </head>
           <body>
+            <div class="page-content">
             <div class="header">
               <h1>${nombreInst}</h1>
               <p>${direccionInst}${telefonoInst ? ' • ' + telefonoInst : ''}</p>
@@ -389,6 +474,7 @@ const DashboardEstudiante = ({ usuario }) => {
               <div class="linea"></div>
               <div>Rector(a) / Director(a)</div>
             </div>
+            </div>
             <script>
               window.onload = function() { window.print(); };
             </script>
@@ -403,12 +489,13 @@ const DashboardEstudiante = ({ usuario }) => {
       w.document.close();
     } catch (e) {
       console.error('Error generando constancia:', e);
-      alert('No se pudo generar la constancia. Intente nuevamente.');
+      notify('danger', 'No se pudo completar la acción: no fue posible generar la constancia');
     }
   };
 
   const descargarDuplicado = async () => {
     try {
+      notify('info', 'Procesando su solicitud...');
       const cfg = await api.getConfiguracion();
       const year = new Date().getFullYear();
       const nombreInst = cfg?.nombre_institucion || 'Institución Educativa';
@@ -418,6 +505,11 @@ const DashboardEstudiante = ({ usuario }) => {
       const estilos = `
         <style>
           body { font-family: Arial, sans-serif; margin: 30px; color: #333; }
+          .logo-left, .logo-right { position: fixed; top: 24px; }
+          .logo-left { left: 24px; width: 80px; }
+          .logo-right { right: 24px; width: 160px; }
+          .logo-left img, .logo-right img { display:block; width:100%; height:auto; }
+          .logo-left::after { content:''; position:absolute; inset:0; background:#0a56aa; mix-blend-mode:multiply; opacity:0.35; pointer-events:none; }
           .header { text-align: center; margin-bottom: 10px; }
           .header h1 { margin: 0; font-size: 22px; }
           .header p { margin: 2px 0; font-size: 12px; color: #666; }
@@ -429,6 +521,13 @@ const DashboardEstudiante = ({ usuario }) => {
           .footer { margin-top: 30px; font-size: 12px; color: #666; }
         </style>
       `;
+      const marcaAgua = `
+        <style>
+          @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+          body::before { content: ''; position: fixed; inset: 0; background: url('/edusav-crest.jpg') no-repeat center; background-size: 60%; opacity: 0.08; z-index: 0; pointer-events: none; }
+          .page-content { position: relative; z-index: 1; }
+        </style>
+      `;
 
       const gradoGrupo = `${infoEstudiante?.grado || ''} ${infoEstudiante?.grupo || ''}`.trim();
 
@@ -438,9 +537,11 @@ const DashboardEstudiante = ({ usuario }) => {
           <head>
             <meta charset="utf-8" />
             ${estilos}
+            ${marcaAgua}
             <title>Duplicado de matrícula</title>
           </head>
           <body>
+            <div class="page-content">
             <div class="header">
               <h1>${nombreInst}</h1>
               <p>${direccionInst}${telefonoInst ? ' • ' + telefonoInst : ''}</p>
@@ -474,6 +575,7 @@ const DashboardEstudiante = ({ usuario }) => {
               </tbody>
             </table>
             <div class="footer">Fecha de emisión: ${new Date().toLocaleDateString()}</div>
+            </div>
             <script>
               window.onload = function() { window.print(); };
             </script>
@@ -488,7 +590,7 @@ const DashboardEstudiante = ({ usuario }) => {
       w.document.close();
     } catch (e) {
       console.error('Error generando duplicado de matrícula:', e);
-      alert('No se pudo generar el duplicado de matrícula. Intente nuevamente.');
+      notify('danger', 'No se pudo completar la acción: no fue posible generar el duplicado de matrícula');
     }
   };
 
@@ -510,6 +612,14 @@ const DashboardEstudiante = ({ usuario }) => {
 
   return (
     <Container className="mt-4 fade-in">
+      <div style={{ position: 'fixed', top: 16, right: 16, width: 360, zIndex: 2000 }}>
+        <AutoDismissAlert
+          variant={noti.variant}
+          message={noti.message}
+          delay={noti.delay}
+          onClose={() => setNoti(n => ({ ...n, message: '' }))}
+        />
+      </div>
       <div className="hero-banner">
         <Row className="align-items-center">
           <Col md={8} className="d-flex align-items-center gap-3">
@@ -558,6 +668,7 @@ const DashboardEstudiante = ({ usuario }) => {
           <CardStat icon="bi-hourglass-split" title="Pendientes" value={pendientes} color="secondary" />
         </Col>
       </Row>
+
 
       <Tabs defaultActiveKey="notas" className="mb-3">
         <Tab 
@@ -671,7 +782,23 @@ const DashboardEstudiante = ({ usuario }) => {
             <Col md={6}>
               <Card className="shadow-sm h-100">
                 <Card.Header className="bg-primary text-white">
-                  <h6 className="mb-0"><i className="bi bi-chat-left-text me-2"></i>{convSel ? `Conversación #${convSel.id_conversacion}` : 'Conversación'}</h6>
+                  <div className="d-flex justify-content-between align-items-center">
+                    <h6 className="mb-0"><i className="bi bi-chat-left-text me-2"></i>{convSel ? `Conversación #${convSel.id_conversacion}` : 'Conversación'}</h6>
+                    {convSel && (
+                      <Button variant="outline-light" size="sm" onClick={async()=>{
+                        try {
+                          const idP = idPersona || usuario.id_persona_est || usuario.id;
+                          await api.eliminarConversacion(convSel.id_conversacion, idP);
+                          setConvSel(null);
+                          setConvMensajes([]);
+                          await cargarInboxMensajes();
+                          notify('success','Conversación eliminada de tu bandeja');
+                        } catch(e){ notify('danger','No se pudo eliminar la conversación'); }
+                      }}>
+                        <i className="bi bi-trash me-1"></i>Eliminar
+                      </Button>
+                    )}
+                  </div>
                 </Card.Header>
                 <Card.Body>
                   {!convSel && (
@@ -680,15 +807,29 @@ const DashboardEstudiante = ({ usuario }) => {
                   {convSel && (
                     <>
                       <div className="mb-3" style={{maxHeight: '280px', overflowY: 'auto'}}>
-                        {convMensajes.map(m => (
-                          <div key={m.id_mensaje} className={`mb-2 ${Number(m.remitente_persona_id) === Number(idPersona || usuario.id_persona_est || usuario.id) ? 'text-end' : ''}`}>
-                            <div className="small text-muted">{new Date(m.fecha_envio).toLocaleString()}</div>
-                            <div className={`p-2 rounded ${Number(m.remitente_persona_id) === Number(idPersona || usuario.id_persona_est || usuario.id) ? 'bg-primary text-white d-inline-block' : 'bg-light d-inline-block'}`}>{m.contenido}</div>
-                            {m.adjunto_url && (
-                              <div className="mt-1"><a href={m.adjunto_url} target="_blank" rel="noreferrer">Adjunto</a></div>
-                            )}
+                        {convMensajes.map(m => {
+                          const soyYo = Number(m.remitente_persona_id) === Number(idPersona || usuario.id_persona_est || usuario.id);
+                          return (
+                          <div key={m.id_mensaje} className={`mb-2 ${soyYo ? 'text-end' : ''}`}>
+                            <div className="small text-muted">{new Date(m.fecha_envio).toLocaleString()} {soyYo ? '· Tú' : ''}</div>
+                            <div className={`p-2 rounded ${soyYo ? 'bg-primary text-white d-inline-block' : 'bg-light d-inline-block'}`}>{m.contenido}</div>
+                            <div className="mt-1 d-inline-flex gap-2 align-items-center">
+                              {m.adjunto_url && (
+                                <a href={m.adjunto_url} target="_blank" rel="noreferrer">Adjunto</a>
+                              )}
+                              <Button variant="outline-danger" size="sm" onClick={async()=>{
+                                try {
+                                  const pid = idPersona || usuario.id_persona_est || usuario.id;
+                                  await api.eliminarMensaje(m.id_mensaje, pid);
+                                  await abrirConversacion(convSel);
+                                  await cargarInboxMensajes();
+                                } catch(e){ notify('danger','No se pudo eliminar el mensaje'); }
+                              }}>
+                                <i className="bi bi-trash"></i>
+                              </Button>
+                            </div>
                           </div>
-                        ))}
+                          );})}
                       </div>
                       <Form.Group className="mb-2">
                         <Form.Control as="textarea" rows={3} placeholder="Escribe una respuesta..." value={msgTexto} onChange={(e) => setMsgTexto(e.target.value)} />

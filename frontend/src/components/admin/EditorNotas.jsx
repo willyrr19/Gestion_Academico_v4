@@ -112,33 +112,51 @@ const EditorNotas = ({ onBack }) => {
       const telefonoInst = cfg?.telefono || '';
 
       const calificaciones = await api.getCalificaciones(matricula.id_matricula);
+      const tieneRegistros = Array.isArray(calificaciones) && calificaciones.length > 0;
+      try { await api.logDocumentoEvento({ tipo: tieneRegistros ? 'boletin_generado' : 'boletin_sin_calificaciones', id_matricula: matricula.id_matricula, detalle: `${matricula.numero_identificacion}` }); } catch (_){ }
 
       const estilos = `
         <style>
-          body { font-family: Arial, sans-serif; margin: 30px; color: #333; }
-          .header { text-align: center; margin-bottom: 10px; }
-          .header h1 { margin: 0; font-size: 22px; }
-          .header p { margin: 2px 0; font-size: 12px; color: #666; }
-          .titulo { text-align: center; margin: 10px 0 20px; font-size: 18px; font-weight: bold; }
-          .info { margin-bottom: 12px; font-size: 13px; }
-          .info span { display: inline-block; margin-right: 20px; }
-          table { width: 100%; border-collapse: collapse; font-size: 12px; }
-          th, td { border: 1px solid #ccc; padding: 6px; }
-          th { background: #f5f5f5; }
-          .aprobado { color: #198754; font-weight: bold; }
-          .reprobado { color: #dc3545; font-weight: bold; }
-          .footer { margin-top: 30px; font-size: 11px; color: #666; text-align: right; }
+          body { font-family: Arial, sans-serif; margin: 24px; color: #333; }
+          .logo-left, .logo-right { position: fixed; top: 24px; }
+          .logo-left { left: 24px; width: 80px; }
+          .logo-right { right: 24px; width: 160px; }
+          .logo-left img, .logo-right img { display:block; width:100%; height:auto; }
+          .logo-left::after { content:''; position:absolute; inset:0; background:#0a56aa; mix-blend-mode:multiply; opacity:0.35; pointer-events:none; }
+          .header { text-align: center; margin-bottom: 4px; }
+          .header h1 { margin: 0; font-size: 18px; text-transform: uppercase; }
+          .subheader { text-align: center; font-size: 11px; color: #555; margin-bottom: 8px; }
+          .titulo { text-align: center; margin: 8px 0 12px; font-size: 14px; font-weight: bold; text-transform: uppercase; }
+          .info { margin-bottom: 10px; font-size: 12px; }
+          .info span { display: inline-block; margin-right: 16px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          th, td { border: 1px solid #777; padding: 6px; }
+          thead th { background: #efefef; }
+          .small { font-size: 11px; }
+          .firma { margin-top: 24px; display: flex; justify-content: space-between; font-size: 12px; }
+          .firma .linea { border-top: 1px solid #000; width: 220px; margin-top: 28px; }
+          .footer { margin-top: 12px; font-size: 10px; color: #666; }
         </style>
       `;
-
-      const filas = calificaciones.map((cal) => {
+      const marcaAgua = `
+        <style>
+          @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+          body::before { content: ''; position: fixed; inset: 0; background: url('/edusav-crest.jpg') no-repeat center; background-size: 60%; opacity: 0.08; z-index: 0; pointer-events: none; }
+          .page-content { position: relative; z-index: 1; }
+        </style>
+      `;
+      const lista = (tieneRegistros ? calificaciones : []).filter(c => {
+        const e = String(c.estado || '').toLowerCase();
+        return e === 'aprobado' || e === 'reprobado';
+      });
+      const filas = lista.map((cal) => {
         const estadoText = cal.estado || 'Pendiente';
         const estadoClass = cal.estado === 'Aprobado' 
           ? 'aprobado' 
           : (cal.estado === 'Reprobado' ? 'reprobado' : '');
         return `
           <tr>
-            <td><strong>${cal.asignatura}</strong></td>
+            <td class=\"small\"><strong>${cal.asignatura}</strong></td>
             <td style=\"text-align:center\">${cal.periodo1 ?? '-'}</td>
             <td style=\"text-align:center\">${cal.periodo2 ?? '-'}</td>
             <td style=\"text-align:center\">${cal.periodo3 ?? '-'}</td>
@@ -155,19 +173,26 @@ const EditorNotas = ({ onBack }) => {
           <head>
             <meta charset=\"utf-8\" />
             ${estilos}
+            ${marcaAgua}
             <title>Boletín académico</title>
           </head>
           <body>
-            <div class=\"header\">
-              <h1>${nombreInst}</h1>
-              <p>${direccionInst}${telefonoInst ? ' • ' + telefonoInst : ''}</p>
+            <div style=\"display:none\"></div>
+            <div style=\"display:none\"></div>
+            <div class=\"page-content\">
+            <div class=\"header\"><h1>${nombreInst}</h1></div>
+            <div class=\"subheader\">${direccionInst}${telefonoInst ? ' • ' + telefonoInst : ''}</div>
+            <div class=\"titulo\">BOLETÍN DE CALIFICACIONES</div>
+            <div class=\"info\">
+              <span><strong>Año:</strong> ${year}</span>
+              <span><strong>Curso:</strong> ${cursos.find(c => c.id_curso == filtros.id_curso)?.nombre_completo || ''}</span>
+              <span><strong>Periodo:</strong> ${filtros.id_periodo || '-'}</span>
             </div>
-            <div class=\"titulo\">BOLETÍN ACADÉMICO — Año lectivo ${year}</div>
             <div class=\"info\">
               <span><strong>Estudiante:</strong> ${matricula.nombre_estudiante}</span>
               <span><strong>Documento:</strong> ${matricula.numero_identificacion}</span>
-              <span><strong>Curso:</strong> ${cursos.find(c => c.id_curso == filtros.id_curso)?.nombre_completo || ''}</span>
             </div>
+            ${lista.length ? `
             <table>
               <thead>
                 <tr>
@@ -183,8 +208,19 @@ const EditorNotas = ({ onBack }) => {
               <tbody>
                 ${filas || '<tr><td colspan=\"7\" style=\"text-align:center\">Sin calificaciones registradas</td></tr>'}
               </tbody>
-            </table>
+            </table>` : '<div class=\"small\" style=\"margin-top:8px\">Sin calificaciones registradas</div>'}
+            <div class=\"firma\">
+              <div>
+                <div class=\"linea\"></div>
+                <div>Vb. Coordinador</div>
+              </div>
+              <div>
+                <div class=\"linea\"></div>
+                <div>Director de Grupo</div>
+              </div>
+            </div>
             <div class=\"footer\">Generado: ${new Date().toLocaleString()}</div>
+            </div>
             <script>
               window.onload = function() { window.print(); };
             </script>
@@ -216,6 +252,11 @@ const EditorNotas = ({ onBack }) => {
       const estilos = `
         <style>
           body { font-family: Arial, sans-serif; margin: 30px; color: #333; }
+          .logo-left, .logo-right { position: fixed; top: 24px; }
+          .logo-left { left: 24px; width: 80px; }
+          .logo-right { right: 24px; width: 160px; }
+          .logo-left img, .logo-right img { display:block; width:100%; height:auto; }
+          .logo-left::after { content:''; position:absolute; inset:0; background:#0a56aa; mix-blend-mode:multiply; opacity:0.35; pointer-events:none; }
           .header { text-align: center; margin-bottom: 10px; }
           .header h1 { margin: 0; font-size: 22px; }
           .header p { margin: 2px 0; font-size: 12px; color: #666; }
@@ -227,6 +268,13 @@ const EditorNotas = ({ onBack }) => {
           .firma .linea { border-top: 1px solid #000; width: 240px; margin: 0 auto; }
         </style>
       `;
+      const marcaAgua = `
+        <style>
+          @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+          body::before { content: ''; position: fixed; inset: 0; background: url('/edusav-crest.jpg') no-repeat center; background-size: 60%; opacity: 0.08; z-index: 0; pointer-events: none; }
+          .page-content { position: relative; z-index: 1; }
+        </style>
+      `;
 
       const html = `
         <!DOCTYPE html>
@@ -234,9 +282,13 @@ const EditorNotas = ({ onBack }) => {
           <head>
             <meta charset="utf-8" />
             ${estilos}
+            ${marcaAgua}
             <title>Constancia de estudio</title>
           </head>
           <body>
+            <div style=\"display:none\"></div>
+            <div style=\"display:none\"></div>
+            <div class="page-content">
             <div class="header">
               <h1>${nombreInst}</h1>
               <p>${direccionInst}${telefonoInst ? ' • ' + telefonoInst : ''}</p>
@@ -252,6 +304,7 @@ const EditorNotas = ({ onBack }) => {
             <div class="firma">
               <div class="linea"></div>
               <div>Rector(a) / Director(a)</div>
+            </div>
             </div>
             <script>
               window.onload = function() { window.print(); };
@@ -284,6 +337,11 @@ const EditorNotas = ({ onBack }) => {
       const estilos = `
         <style>
           body { font-family: Arial, sans-serif; margin: 30px; color: #333; }
+          .logo-left, .logo-right { position: fixed; top: 24px; }
+          .logo-left { left: 24px; width: 80px; }
+          .logo-right { right: 24px; width: 160px; }
+          .logo-left img, .logo-right img { display:block; width:100%; height:auto; }
+          .logo-left::after { content:''; position:absolute; inset:0; background:#0a56aa; mix-blend-mode:multiply; opacity:0.35; pointer-events:none; }
           .header { text-align: center; margin-bottom: 10px; }
           .header h1 { margin: 0; font-size: 22px; }
           .header p { margin: 2px 0; font-size: 12px; color: #666; }
@@ -295,6 +353,13 @@ const EditorNotas = ({ onBack }) => {
           .footer { margin-top: 30px; font-size: 12px; color: #666; }
         </style>
       `;
+      const marcaAgua = `
+        <style>
+          @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+          body::before { content: ''; position: fixed; inset: 0; background: url('/edusav-crest.jpg') no-repeat center; background-size: 60%; opacity: 0.08; z-index: 0; pointer-events: none; }
+          .page-content { position: relative; z-index: 1; }
+        </style>
+      `;
 
       const html = `
         <!DOCTYPE html>
@@ -302,9 +367,13 @@ const EditorNotas = ({ onBack }) => {
           <head>
             <meta charset="utf-8" />
             ${estilos}
+            ${marcaAgua}
             <title>Duplicado de matrícula</title>
           </head>
           <body>
+            <div style=\"display:none\"></div>
+            <div style=\"display:none\"></div>
+            <div class="page-content">
             <div class="header">
               <h1>${nombreInst}</h1>
               <p>${direccionInst}${telefonoInst ? ' • ' + telefonoInst : ''}</p>
@@ -338,6 +407,7 @@ const EditorNotas = ({ onBack }) => {
               </tbody>
             </table>
             <div class="footer">Fecha de emisión: ${new Date().toLocaleDateString()}</div>
+            </div>
             <script>
               window.onload = function() { window.print(); };
             </script>
@@ -358,6 +428,33 @@ const EditorNotas = ({ onBack }) => {
 
   return (
     <Container className="py-4">
+      {(error || exito) && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            {error && (
+              <AutoDismissAlert variant="danger" delay={4000} onClose={() => setError('')}>
+                {error}
+              </AutoDismissAlert>
+            )}
+            {exito && (
+              <AutoDismissAlert variant="success" delay={4000} onClose={() => setExito('')}>
+                {exito}
+              </AutoDismissAlert>
+            )}
+          </div>
+        </div>
+      )}
       <Button variant="link" className="mb-2" onClick={onBack}>← Volver</Button>
       <Card className="shadow-sm border-0">
         <Card.Header className="bg-white fw-semibold d-flex align-items-center justify-content-between">
@@ -365,16 +462,6 @@ const EditorNotas = ({ onBack }) => {
           <Badge bg="light" text="dark">Año {anio}</Badge>
         </Card.Header>
         <Card.Body>
-          {error && (
-            <AutoDismissAlert variant="danger" delay={4000} onClose={() => setError('')}>
-              {error}
-            </AutoDismissAlert>
-          )}
-          {exito && (
-            <AutoDismissAlert variant="success" delay={4000} onClose={() => setExito('')}>
-              {exito}
-            </AutoDismissAlert>
-          )}
 
           <Row className="mb-3">
             <Col md={3}>

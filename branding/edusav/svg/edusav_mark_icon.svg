@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <circle cx="128" cy="128" r="120" fill="#0a56aa"/>
+  <g fill="#ffffff">
+    <path d="M128 64c28 0 54 14 70 26-6 18-18 28-30 30-14-12-28-18-40-18s-26 6-40 18c-12-2-24-12-30-30 16-12 42-26 70-26z"/>
+    <path d="M128 208c-56-24-76-58-76-104 0-24 8-40 20-52 28-6 62-6 132 0 12 12 20 28 20 52 0 46-20 80-96 104z"/>
+    <rect x="112" y="112" width="32" height="28"/>
+    <path d="M110 96h36l-10-12h-16z"/>
+  </g>
+  <text x="128" y="236" text-anchor="middle" font-family="Inter, Segoe UI, Arial" font-size="28" font-weight="800" fill="#ffffff">EDUSAV</text>
+</svg>
+

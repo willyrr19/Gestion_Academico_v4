@@ -121,15 +121,69 @@ exports.actualizarPersona = async (req, res) => {
   }
 };
 
+// Diagnóstico de dependencias de una persona
+exports.getDependencias = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const deps = {
+      usuario: 0,
+      estudiante: 0,
+      docente: 0,
+      cursos_asignados: 0,
+      matriculas: 0
+    };
+
+    // Usuarios
+    const [u] = await pool.execute('SELECT COUNT(*) AS c FROM usuario WHERE id_persona = ?', [id]);
+    deps.usuario = u[0]?.c || 0;
+
+    // Estudiante
+    try {
+      const [e] = await pool.execute('SELECT COUNT(*) AS c FROM estudiante WHERE id_persona = ?', [id]);
+      deps.estudiante = e[0]?.c || 0;
+      const [m] = await pool.execute('SELECT COUNT(*) AS c FROM matricula WHERE id_estudiante IN (SELECT id_estudiante FROM estudiante WHERE id_persona = ?)', [id]);
+      deps.matriculas = m[0]?.c || 0;
+    } catch (_) {}
+
+    // Docente
+    try {
+      const [d] = await pool.execute('SELECT COUNT(*) AS c FROM docente WHERE id_persona = ?', [id]);
+      deps.docente = d[0]?.c || 0;
+      const [c] = await pool.execute('SELECT COUNT(*) AS c FROM curso WHERE id_docente IN (SELECT id_docente FROM docente WHERE id_persona = ?)', [id]);
+      deps.cursos_asignados = c[0]?.c || 0;
+    } catch (_) {}
+
+    res.json({ success: true, dependencias: deps });
+  } catch (error) {
+    console.error('Error getDependencias:', error);
+    res.status(500).json({ success: false, error: 'Error al consultar dependencias' });
+  }
+};
+
 exports.eliminarPersona = async (req, res) => {
   try {
     const { id } = req.params;
     const [depEst] = await pool.execute('SELECT 1 FROM estudiante WHERE id_persona = ? LIMIT 1', [id]);
     const [depDoc] = await pool.execute('SELECT 1 FROM docente WHERE id_persona = ? LIMIT 1', [id]);
-    const [depUsr] = await pool.execute('SELECT 1 FROM usuario WHERE id_persona = ? LIMIT 1', [id]);
-    if (depEst.length || depDoc.length || depUsr.length) {
-      return res.status(409).json({ success: false, error: 'No se puede eliminar: está asociada a estudiante/docente/usuario' });
+    const [depUsr] = await pool.execute('SELECT id_usuario FROM usuario WHERE id_persona = ? LIMIT 1', [id]);
+
+    // Bloquear si está asociada a estudiante o docente
+    if (depEst.length || depDoc.length) {
+      return res.status(409).json({ success: false, error: 'No se puede eliminar: está asociada a estudiante/docente' });
     }
+
+    // Si sólo tiene usuarios asociados, eliminar primero los usuarios (y sus roles múltiples)
+    if (depUsr.length) {
+      try {
+        // Eliminar roles múltiples si la tabla existe
+        await pool.execute('DELETE FROM usuario_rol WHERE id_usuario IN (SELECT id_usuario FROM usuario WHERE id_persona = ?)', [id]);
+      } catch (_) {
+        // Ignorar si la tabla no existe
+      }
+      await pool.execute('DELETE FROM usuario WHERE id_persona = ?', [id]);
+    }
+
+    // Finalmente eliminar la persona
     await pool.execute('DELETE FROM persona WHERE id_persona = ?', [id]);
     res.json({ success: true });
   } catch (error) {

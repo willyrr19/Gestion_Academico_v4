@@ -13,6 +13,11 @@ const GestionUsuarios = ({ onBack }) => {
   const [busqueda, setBusqueda] = useState('');
   const [pagina, setPagina] = useState(1);
   const [porPagina, setPorPagina] = useState(10);
+  const [reenviandoMap, setReenviandoMap] = useState({});
+  const [verificacionPersona, setVerificacionPersona] = useState('');
+  const [verifLoading, setVerifLoading] = useState(false);
+  const [usuarioAsociado, setUsuarioAsociado] = useState({ existe: null, username: '', checking: false });
+  const [personaInfo, setPersonaInfo] = useState({ primer_nombre: '', primer_apellido: '' });
   
   const [formData, setFormData] = useState({
     id_rol: '',
@@ -104,6 +109,17 @@ const GestionUsuarios = ({ onBack }) => {
     }
   };
 
+  const eliminarUsuario = async (id) => {
+    if (!window.confirm('¿Confirma eliminar este usuario? Esta acción no se puede deshacer.')) return;
+    try {
+      await api.eliminarUsuario(id);
+      setMensaje({ tipo: 'success', texto: 'Usuario eliminado correctamente' });
+      cargarDatos();
+    } catch (error) {
+      setMensaje({ tipo: 'danger', texto: error.message || 'No se pudo eliminar el usuario' });
+    }
+  };
+
   const usuariosFiltrados = usuarios.filter(u =>
     u.username?.toLowerCase().includes(busqueda.toLowerCase()) ||
     u.nombre_completo?.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -124,24 +140,119 @@ const GestionUsuarios = ({ onBack }) => {
     const doc = formData.id_persona?.trim();
     if (!doc) { setMensaje({ tipo: 'warning', texto: 'Ingrese un documento para verificar' }); return; }
     try {
+      setVerifLoading(true);
+      setVerificacionPersona('');
+      setUsuarioAsociado({ existe: null, username: '', checking: true });
       const res = await api.buscarPersonaPorDocumento(doc);
       if (res?.success && res.persona) {
-        setMensaje({ tipo: 'success', texto: 'Persona encontrada: ' + (res.persona.primer_nombre || '') + ' ' + (res.persona.primer_apellido || '') });
+        const nombre = `${res.persona.primer_nombre || ''} ${res.persona.primer_apellido || ''}`.trim();
+        const email = res.persona.email ? ` | Email: ${res.persona.email}` : ' | Sin email registrado';
+        setVerificacionPersona(`Persona encontrada: ${nombre}${email}`);
+        setPersonaInfo({
+          primer_nombre: res.persona.primer_nombre || '',
+          primer_apellido: res.persona.primer_apellido || ''
+        });
+        setMensaje({ tipo: 'success', texto: `Persona encontrada: ${nombre}` });
+        try {
+          const respU = await api.getUsuarioPorPersona(res.persona.id_persona);
+          const usuarios = Array.isArray(respU?.usuarios) ? respU.usuarios : [];
+          if (usuarios.length > 0) {
+            setUsuarioAsociado({ existe: true, username: usuarios[0]?.username || '', checking: false });
+          } else {
+            setUsuarioAsociado({ existe: false, username: '', checking: false });
+          }
+        } catch (e) {
+          // Si no existe usuario o 404, mostrar "Sin usuario registrado"
+          setUsuarioAsociado({ existe: false, username: '', checking: false });
+        }
       } else {
         const nombre = window.prompt('No existe. Ingrese PRIMER NOMBRE:');
-        if (!nombre) return;
+        if (!nombre) { setVerificacionPersona('Verificación cancelada'); return; }
         const apellido = window.prompt('Ingrese PRIMER APELLIDO:');
-        if (!apellido) return;
+        if (!apellido) { setVerificacionPersona('Verificación cancelada'); return; }
         await api.crearPersona({ numero_identificacion: doc, primer_nombre: nombre, primer_apellido: apellido });
+        setVerificacionPersona(`Persona creada con documento ${doc}`);
+        setPersonaInfo({ primer_nombre: nombre || '', primer_apellido: apellido || '' });
         setMensaje({ tipo: 'success', texto: 'Persona creada con documento ' + doc });
+        // Recién creada, no tendrá usuario
+        setUsuarioAsociado({ existe: false, username: '', checking: false });
       }
     } catch (err) {
       setMensaje({ tipo: 'danger', texto: err.message });
+      setVerificacionPersona('Error: ' + (err.message || 'Verificación fallida'));
+      setUsuarioAsociado({ existe: null, username: '', checking: false });
+    } finally {
+      setVerifLoading(false);
     }
   };
 
+  // Verificación en tiempo real al cambiar el documento (solo en creación)
+  useEffect(() => {
+    if (modoEdicion) return;
+    const doc = formData.id_persona?.trim();
+    if (!doc) { 
+      setUsuarioAsociado({ existe: null, username: '', checking: false }); 
+      setPersonaInfo({ primer_nombre: '', primer_apellido: '' });
+      return; 
+    }
+    setUsuarioAsociado((s) => ({ ...s, checking: true }));
+    const handle = setTimeout(async () => {
+      try {
+        const res = await api.buscarPersonaPorDocumento(doc);
+        if (res?.success && res.persona?.id_persona) {
+          setPersonaInfo({
+            primer_nombre: res.persona.primer_nombre || '',
+            primer_apellido: res.persona.primer_apellido || ''
+          });
+          try {
+            const respU = await api.getUsuarioPorPersona(res.persona.id_persona);
+            const usuarios = Array.isArray(respU?.usuarios) ? respU.usuarios : [];
+            if (usuarios.length > 0) {
+              setUsuarioAsociado({ existe: true, username: usuarios[0]?.username || '', checking: false });
+            } else {
+              setUsuarioAsociado({ existe: false, username: '', checking: false });
+            }
+          } catch (e) {
+            setUsuarioAsociado({ existe: false, username: '', checking: false });
+          }
+        } else {
+          setUsuarioAsociado({ existe: false, username: '', checking: false });
+          setPersonaInfo({ primer_nombre: '', primer_apellido: '' });
+        }
+      } catch (e) {
+        setUsuarioAsociado({ existe: null, username: '', checking: false });
+        setPersonaInfo({ primer_nombre: '', primer_apellido: '' });
+      }
+    }, 400);
+    return () => clearTimeout(handle);
+  }, [formData.id_persona, modoEdicion]);
+
   return (
     <Container className="mt-4 fade-in">
+      {mensaje.texto && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            <AutoDismissAlert
+              variant={mensaje.tipo || 'info'}
+              delay={4000}
+              onClose={() => setMensaje({ tipo: '', texto: '' })}
+            >
+              {mensaje.texto}
+            </AutoDismissAlert>
+          </div>
+        </div>
+      )}
       <Card className="shadow-lg border-0">
         <Card.Header className="bg-primary text-white">
           <Row className="align-items-center">
@@ -164,15 +275,6 @@ const GestionUsuarios = ({ onBack }) => {
           </Row>
         </Card.Header>
         <Card.Body className="p-4">
-          {mensaje.texto && (
-            <AutoDismissAlert
-              variant={mensaje.tipo || 'info'}
-              delay={4000}
-              onClose={() => setMensaje({ tipo: '', texto: '' })}
-            >
-              {mensaje.texto}
-            </AutoDismissAlert>
-          )}
 
           <Row className="mb-3">
             <Col md={6}>
@@ -267,6 +369,38 @@ const GestionUsuarios = ({ onBack }) => {
                       >
                         <i className={`bi ${usuario.activo ? 'bi-x-circle' : 'bi-check-circle'}`}></i>
                       </Button>
+                      <Button
+                        variant="outline-danger"
+                        size="sm"
+                        className="ms-1"
+                        title="Eliminar usuario"
+                        onClick={() => eliminarUsuario(usuario.id_usuario)}
+                      >
+                        <i className="bi bi-trash"></i>
+                      </Button>
+                      <Button
+                        variant="outline-primary"
+                        size="sm"
+                        className="ms-1"
+                        title="Reenviar credenciales"
+                        disabled={!!reenviandoMap[usuario.id_usuario]}
+                        onClick={async () => {
+                          setReenviandoMap((m) => ({ ...m, [usuario.id_usuario]: true }));
+                          try {
+                            const payload = usuario.username 
+                              ? { username: usuario.username } 
+                              : { documento: usuario.numero_identificacion };
+                            const r = await api.enviarCredencialesUsuario(payload);
+                            setMensaje({ tipo: 'success', texto: 'Credenciales enviadas. ' + (r.previewUrl ? 'Vista previa disponible.' : '') });
+                          } catch (err) {
+                            setMensaje({ tipo: 'danger', texto: err.message || 'No fue posible enviar credenciales' });
+                          } finally {
+                            setReenviandoMap((m) => ({ ...m, [usuario.id_usuario]: false }));
+                          }
+                        }}
+                      >
+                        {reenviandoMap[usuario.id_usuario] ? 'Enviando...' : (<><i className="bi bi-envelope-arrow-up me-1"></i>Credenciales</>)}
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -358,10 +492,40 @@ const GestionUsuarios = ({ onBack }) => {
                   </Form.Text>
                   <div className="mt-2 text-end">
                     {!modoEdicion && (
-                      <Button variant="outline-secondary" size="sm" onClick={verificarOCrearPersona}>
-                        <i className="bi bi-search me-2"></i>
-                        Verificar / Crear Persona
-                      </Button>
+                      <>
+                        <Button variant="outline-secondary" size="sm" onClick={verificarOCrearPersona} disabled={!!verifLoading}>
+                          {verifLoading ? (
+                            <>
+                              <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                              Verificando...
+                            </>
+                          ) : (
+                            <>
+                              <i className="bi bi-search me-2"></i>
+                              Verificar / Crear Persona
+                            </>
+                          )}
+                        </Button>
+                        {verificacionPersona && (
+                          <div className="mt-2 text-muted small" role="status">
+                            <i className="bi bi-info-circle me-1"></i>
+                            {verificacionPersona}
+                          </div>
+                        )}
+                        <div className="mt-2" role="status">
+                          {usuarioAsociado.checking ? (
+                            <Badge bg="secondary">Verificando usuario…</Badge>
+                          ) : usuarioAsociado.existe === true ? (
+                            <Badge bg="success">Usuario existente: {usuarioAsociado.username || '—'}</Badge>
+                          ) : usuarioAsociado.existe === false ? (
+                            <Badge bg="danger">Sin usuario registrado</Badge>
+                          ) : null}
+                        </div>
+                        <div className="mt-2 text-muted small" role="status">
+                          <i className="bi bi-person me-1"></i>
+                          Nombre: {personaInfo.primer_nombre || '—'} | Apellido: {personaInfo.primer_apellido || '—'}
+                        </div>
+                      </>
                     )}
                   </div>
                 </Form.Group>

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Container, Row, Col, Card, Form, Button, Alert, Table, InputGroup, Badge, Nav, Spinner, Modal, Pagination } from 'react-bootstrap';
+import AutoDismissAlert from '../common/AutoDismissAlert.jsx';
 import api from '../../services/api';
 
 const Configuracion = ({ onBack }) => {
@@ -585,8 +586,20 @@ const Configuracion = ({ onBack }) => {
   };
 
   const eliminarPersona = async (p) => {
-    if (!window.confirm('¿Eliminar esta persona? Esta acción no se puede deshacer.')) return;
     try {
+      const dep = await api.getDependenciasPersona(p.id_persona);
+      const d = dep?.dependencias || {};
+      if ((d.estudiante || 0) > 0 || (d.docente || 0) > 0) {
+        setMensaje({
+          tipo: 'danger',
+          texto: `No se puede eliminar: tiene ${d.estudiante || 0} vínculo(s) de estudiante y ${d.docente || 0} de docente.`
+        });
+        return;
+      }
+
+      const extra = (d.usuario || 0) > 0 ? ' También se eliminará el acceso de usuario asociado.' : '';
+      if (!window.confirm(`¿Eliminar esta persona? Esta acción no se puede deshacer.${extra}`)) return;
+
       await api.eliminarPersona(p.id_persona);
       setMensaje({ tipo: 'success', texto: 'Persona eliminada' });
       await cargarPersonas();
@@ -597,6 +610,30 @@ const Configuracion = ({ onBack }) => {
 
   return (
     <Container className="mt-4 fade-in">
+      {mensaje.texto && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            <AutoDismissAlert
+              variant={mensaje.tipo || 'info'}
+              delay={4000}
+              onClose={() => setMensaje({ tipo: '', texto: '' })}
+            >
+              {mensaje.texto}
+            </AutoDismissAlert>
+          </div>
+        </div>
+      )}
       <Card className="shadow-lg border-0">
         <Card.Header className="bg-white">
           <Row className="align-items-center">
@@ -650,7 +687,7 @@ const Configuracion = ({ onBack }) => {
                     Municipios
                   </Button>
                 </div>
-                <div className="d-flex gap-2">
+                <div className="d-flex gap-2 align-items-center">
                   <Button variant="outline-secondary" size="sm" onClick={() => {
                     const items = subTabGeo==='paises' ? listaFiltrada(paises)
                       : subTabGeo==='departamentos' ? listaFiltrada(departamentos)
@@ -670,7 +707,7 @@ const Configuracion = ({ onBack }) => {
                     </Button>
                   )}
                   {subTabGeo === 'municipios' && (
-                    <Button variant="primary" size="sm" onClick={() => { setEditingMunicipio(null); setMunicipioForm({ id_departamento: deptoFiltro || (departamentos[0]?.id_departamento || ''), nombre: '', activo: 1 }); setMunicipioModalError(''); setShowMunicipioModal(true); }}>
+                    <Button variant="primary" size="sm" disabled={!deptoFiltro && !departamentos.length} onClick={() => { setEditingMunicipio(null); setMunicipioForm({ id_departamento: deptoFiltro || (departamentos[0]?.id_departamento || ''), nombre: '', activo: 1 }); setMunicipioModalError(''); setShowMunicipioModal(true); }}>
                       <i className="bi bi-plus-circle me-2"></i> Agregar Municipio
                     </Button>
                   )}
@@ -713,10 +750,13 @@ const Configuracion = ({ onBack }) => {
                               <td>{p.codigo ?? '-'}</td>
                               <td><span className={`text-${p.activo ? 'success':'danger'}`}>{p.activo ? 'Activo' : 'Inactivo'}</span></td>
                               <td>{p.fecha_creacion ? new Date(p.fecha_creacion).toLocaleDateString('es-CO') : '-'}</td>
-                          <td className="text-center">
+                              <td className="text-center">
                                 <Button size="sm" variant="outline-secondary" className="me-2" onClick={() => { setEditingPais(p.id_pais); setPaisForm({ nombre: p.nombre, codigo: p.codigo ?? '', activo: p.activo ? 1 : 0 }); setShowPaisModal(true); }}><i className="bi bi-pencil"></i> Editar</Button>
-                                <Button size="sm" variant="outline-danger" onClick={async () => { if (confirm('¿Eliminar país?')) { try { await api.eliminarPais(p.id_pais); await cargarPaises(); } catch (err) { alert(err.message); } } }}><i className="bi bi-trash"></i> Eliminar</Button>
-                          </td>
+                                <Button size="sm" variant={p.activo ? 'outline-warning' : 'outline-success'} className="me-2" onClick={async () => { try { await api.cambiarEstadoPais(p.id_pais, p.activo ? 0 : 1); await cargarPaises(); setMensaje({ tipo: 'success', texto: p.activo ? 'País desactivado' : 'País activado' }); } catch (err) { setMensaje({ tipo: 'danger', texto: err.message }); } }}>
+                                  <i className="bi bi-toggle2-on"></i> {p.activo ? 'Desactivar' : 'Activar'}
+                                </Button>
+                                <Button size="sm" variant="outline-danger" onClick={async () => { if (confirm('¿Eliminar país?')) { try { await api.eliminarPais(p.id_pais); await cargarPaises(); } catch (err) { setMensaje({ tipo: 'danger', texto: err.message }); } } }}><i className="bi bi-trash"></i> Eliminar</Button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -755,7 +795,10 @@ const Configuracion = ({ onBack }) => {
                               <td>{d.fecha_creacion ? new Date(d.fecha_creacion).toLocaleDateString('es-CO') : '-'}</td>
                               <td className="text-center">
                                 <Button size="sm" variant="outline-secondary" className="me-2" onClick={() => { setEditingDepto(d.id_departamento); setDeptoForm({ id_pais: d.id_pais, nombre: d.nombre, activo: d.activo ? 1 : 0 }); setShowDeptoModal(true); }}><i className="bi bi-pencil"></i> Editar</Button>
-                                <Button size="sm" variant="outline-danger" onClick={async () => { if (confirm('¿Eliminar departamento?')) { try { await api.eliminarDepartamento(d.id_departamento); await cargarDepartamentos(paisFiltro || ''); } catch (err) { alert(err.message); } } }}><i className="bi bi-trash"></i> Eliminar</Button>
+                                <Button size="sm" variant={d.activo ? 'outline-warning' : 'outline-success'} className="me-2" onClick={async () => { try { await api.cambiarEstadoDepartamento(d.id_departamento, d.activo ? 0 : 1); await cargarDepartamentos(paisFiltro || ''); setMensaje({ tipo: 'success', texto: d.activo ? 'Departamento desactivado' : 'Departamento activado' }); } catch (err) { setMensaje({ tipo: 'danger', texto: err.message }); } }}>
+                                  <i className="bi bi-toggle2-on"></i> {d.activo ? 'Desactivar' : 'Activar'}
+                                </Button>
+                                <Button size="sm" variant="outline-danger" onClick={async () => { if (confirm('¿Eliminar departamento?')) { try { await api.eliminarDepartamento(d.id_departamento); await cargarDepartamentos(paisFiltro || ''); } catch (err) { setMensaje({ tipo: 'danger', texto: err.message }); } } }}><i className="bi bi-trash"></i> Eliminar</Button>
                               </td>
                             </tr>
                           ))}
@@ -795,7 +838,10 @@ const Configuracion = ({ onBack }) => {
                               <td>{m.fecha_creacion ? new Date(m.fecha_creacion).toLocaleDateString('es-CO') : '-'}</td>
                               <td className="text-center">
                                 <Button size="sm" variant="outline-secondary" className="me-2" onClick={() => { setEditingMunicipio(m.id_municipio); setMunicipioForm({ id_departamento: m.id_departamento, nombre: m.nombre, activo: m.activo ? 1 : 0 }); setShowMunicipioModal(true); }}><i className="bi bi-pencil"></i> Editar</Button>
-                                <Button size="sm" variant="outline-danger" onClick={async () => { if (confirm('¿Eliminar municipio?')) { try { await api.eliminarMunicipio(m.id_municipio); await cargarMunicipios(deptoFiltro); } catch (err) { alert(err.message); } } }}><i className="bi bi-trash"></i> Eliminar</Button>
+                                <Button size="sm" variant={m.activo ? 'outline-warning' : 'outline-success'} className="me-2" onClick={async () => { try { await api.cambiarEstadoMunicipio(m.id_municipio, m.activo ? 0 : 1); await cargarMunicipios(deptoFiltro); setMensaje({ tipo: 'success', texto: m.activo ? 'Municipio desactivado' : 'Municipio activado' }); } catch (err) { setMensaje({ tipo: 'danger', texto: err.message }); } }}>
+                                  <i className="bi bi-toggle2-on"></i> {m.activo ? 'Desactivar' : 'Activar'}
+                                </Button>
+                                <Button size="sm" variant="outline-danger" onClick={async () => { if (confirm('¿Eliminar municipio?')) { try { await api.eliminarMunicipio(m.id_municipio); await cargarMunicipios(deptoFiltro); } catch (err) { setMensaje({ tipo: 'danger', texto: err.message }); } } }}><i className="bi bi-trash"></i> Eliminar</Button>
                               </td>
                             </tr>
                           ))}
@@ -1312,14 +1358,17 @@ const Configuracion = ({ onBack }) => {
                     <Pagination className="mb-0">
                       <Pagination.First disabled={paginaActualPersonas === 1} onClick={() => setPaginaPersonas(1)} />
                       <Pagination.Prev disabled={paginaActualPersonas === 1} onClick={() => setPaginaPersonas((p) => Math.max(1, p - 1))} />
-                      {Array.from({ length: totalPaginasPersonas }).slice(Math.max(0, paginaActualPersonas - 3), Math.min(totalPaginasPersonas, paginaActualPersonas + 2)).map((_, idx) => {
-                        const pageNum = Math.max(1, Math.min(totalPaginasPersonas, (paginaActualPersonas - 2) + idx));
-                        return (
-                          <Pagination.Item key={pageNum} active={pageNum === paginaActualPersonas} onClick={() => setPaginaPersonas(pageNum)}>
+                      {(() => {
+                        const start = Math.max(1, paginaActualPersonas - 2);
+                        const end = Math.min(totalPaginasPersonas, paginaActualPersonas + 2);
+                        const pages = [];
+                        for (let n = start; n <= end; n++) pages.push(n);
+                        return pages.map((pageNum) => (
+                          <Pagination.Item key={`page-${pageNum}`} active={pageNum === paginaActualPersonas} onClick={() => setPaginaPersonas(pageNum)}>
                             {pageNum}
                           </Pagination.Item>
-                        );
-                      })}
+                        ));
+                      })()}
                       <Pagination.Next disabled={paginaActualPersonas === totalPaginasPersonas} onClick={() => setPaginaPersonas((p) => Math.min(totalPaginasPersonas, p + 1))} />
                       <Pagination.Last disabled={paginaActualPersonas === totalPaginasPersonas} onClick={() => setPaginaPersonas(totalPaginasPersonas)} />
                     </Pagination>
@@ -1596,8 +1645,10 @@ const Configuracion = ({ onBack }) => {
                 setPaisModalError('');
                 if (!paisForm.nombre?.trim()) { setPaisModalError('El nombre es obligatorio'); return; }
                 try { 
-                  if (editingPais) { await api.actualizarPais(editingPais, paisForm); } 
-                  else { await api.crearPais(paisForm); } 
+                  const payload = { ...paisForm };
+                  if (payload.codigo && !/^[0-9A-Za-z-_.]+$/.test(payload.codigo)) { setPaisModalError('El código contiene caracteres inválidos'); return; }
+                  if (editingPais) { await api.actualizarPais(editingPais, payload); } 
+                  else { await api.crearPais(payload); } 
                   setShowPaisModal(false); 
                   await cargarPaises(); 
                 } catch (err) { setPaisModalError(err.message || 'Error de servidor'); }
@@ -1623,6 +1674,10 @@ const Configuracion = ({ onBack }) => {
                   <Form.Label>Nombre</Form.Label>
                   <Form.Control value={deptoForm.nombre} onChange={(e)=>setDeptoForm({...deptoForm, nombre:e.target.value})} />
                 </Form.Group>
+                <Form.Group className="mb-3">
+                  <Form.Label>Código (opcional)</Form.Label>
+                  <Form.Control value={deptoForm.codigo || ''} onChange={(e)=>setDeptoForm({...deptoForm, codigo:e.target.value})} />
+                </Form.Group>
                 <Form.Check type="switch" id="depto-activo" label="Activo" checked={!!deptoForm.activo} onChange={(e)=>setDeptoForm({...deptoForm, activo:e.target.checked ? 1 : 0})} />
               </Form>
             </Modal.Body>
@@ -1632,9 +1687,11 @@ const Configuracion = ({ onBack }) => {
                 setDeptoModalError('');
                 if (!deptoForm.id_pais) { setDeptoModalError('Debe seleccionar un país'); return; }
                 if (!deptoForm.nombre?.trim()) { setDeptoModalError('El nombre es obligatorio'); return; }
+                if (deptoForm.codigo && !/^[0-9A-Za-z-_.]+$/.test(deptoForm.codigo)) { setDeptoModalError('El código contiene caracteres inválidos'); return; }
                 try { 
-                  if (editingDepto) { await api.actualizarDepartamento(editingDepto, deptoForm); } 
-                  else { await api.crearDepartamento(deptoForm); } 
+                  const payload = { ...deptoForm };
+                  if (editingDepto) { await api.actualizarDepartamento(editingDepto, payload); } 
+                  else { await api.crearDepartamento(payload); } 
                   setShowDeptoModal(false); 
                   await cargarDepartamentos(paisFiltro || ''); 
                 } catch (err) { setDeptoModalError(err.message || 'Error de servidor'); }
@@ -1660,6 +1717,10 @@ const Configuracion = ({ onBack }) => {
                   <Form.Label>Nombre</Form.Label>
                   <Form.Control value={municipioForm.nombre} onChange={(e)=>setMunicipioForm({...municipioForm, nombre:e.target.value})} />
                 </Form.Group>
+                <Form.Group className="mb-3">
+                  <Form.Label>Código / Código DANE (opcional)</Form.Label>
+                  <Form.Control value={municipioForm.codigo || ''} onChange={(e)=>setMunicipioForm({...municipioForm, codigo:e.target.value})} placeholder="Ej. 11001" />
+                </Form.Group>
                 <Form.Check type="switch" id="municipio-activo" label="Activo" checked={!!municipioForm.activo} onChange={(e)=>setMunicipioForm({...municipioForm, activo:e.target.checked ? 1 : 0})} />
               </Form>
             </Modal.Body>
@@ -1670,8 +1731,10 @@ const Configuracion = ({ onBack }) => {
                 if (!municipioForm.id_departamento) { setMunicipioModalError('Debe seleccionar un departamento'); return; }
                 if (!municipioForm.nombre?.trim()) { setMunicipioModalError('El nombre es obligatorio'); return; }
                 try { 
-                  if (editingMunicipio) { await api.actualizarMunicipio(editingMunicipio, municipioForm); } 
-                  else { await api.crearMunicipio(municipioForm); } 
+                  const payload = { ...municipioForm };
+                  if (payload.codigo && !/^[0-9A-Za-z-_.]+$/.test(payload.codigo)) { setMunicipioModalError('El código contiene caracteres inválidos'); return; }
+                  if (editingMunicipio) { await api.actualizarMunicipio(editingMunicipio, payload); } 
+                  else { await api.crearMunicipio(payload); } 
                   setShowMunicipioModal(false); 
                   await cargarMunicipios(deptoFiltro); 
                 } catch (err) { setMunicipioModalError(err.message || 'Error de servidor'); }

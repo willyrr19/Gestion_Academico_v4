@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 768">
+  <defs>
+    <linearGradient id="blueRibbon" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#0a56aa"/>
+      <stop offset="1" stop-color="#156bd3"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#f5c400"/>
+      <stop offset="1" stop-color="#d8a10a"/>
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="blur"/>
+      <feOffset dx="0" dy="6" result="offset"/>
+      <feMerge>
+        <feMergeNode in="offset"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="768" height="768" fill="#121212"/>
+
+  <!-- Ornamental gold leaves (simplified) -->
+  <g filter="url(#softShadow)">
+    <g fill="url(#gold)">
+      <path d="M140 410c-30-20-40-44-32-66 12-32 48-48 68-40-18 10-28 24-30 40 22-10 44-10 64 2-28 6-46 22-52 48 22-8 40-6 56 8-28 4-50 16-74 48z"/>
+      <path d="M628 410c30-20 40-44 32-66-12-32-48-48-68-40 18 10 28 24 30 40-22-10-44-10-64 2 28 6 46 22 52 48-22-8-40-6-56 8 28 4 50 16 74 48z"/>
+    </g>
+  </g>
+
+  <!-- Crown -->
+  <g transform="translate(0,-12)">
+    <g fill="url(#gold)" filter="url(#softShadow)">
+      <path d="M384 160c44 0 90 22 120 40-8 28-24 44-40 48-18-20-46-32-80-32s-62 12-80 32c-16-4-32-20-40-48 30-18 76-40 120-40z"/>
+      <circle cx="384" cy="148" r="10" fill="#f7d24f"/>
+    </g>
+  </g>
+
+  <!-- Top ribbon with EDUSAV -->
+  <path d="M120 240c110-40 418-40 528 0-10 36-26 62-44 72-140-36-300-36-440 0-18-10-34-36-44-72z" fill="url(#blueRibbon)"/>
+  <text x="384" y="270" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="72" font-weight="700" fill="#ffffff">EDUSAV</text>
+
+  <!-- Shield -->
+  <g filter="url(#softShadow)">
+    <path d="M384 600c-132-58-176-138-176-248 0-58 18-98 44-126 64-14 132-14 264 0 26 28 44 68 44 126 0 110-44 190-176 248z" fill="#0e68c1"/>
+    <path d="M384 570c-112-50-150-118-150-212 0-48 14-82 36-106 54-12 112-12 228 0 22 24 36 58 36 106 0 94-38 162-150 212z" fill="#ffffff"/>
+  </g>
+
+  <!-- Books (stacked) -->
+  <g stroke="#0e68c1" stroke-width="6" fill="#ffffff">
+    <path d="M300 420h160l-26 18H274z"/>
+    <path d="M320 450h140l-24 16H296z"/>
+    <path d="M340 480h120l-22 14H318z"/>
+    <path d="M300 420l40-28 160 2-40 26z" fill="none"/>
+    <path d="M320 450l40-26 140 2-36 24z" fill="none"/>
+    <path d="M340 480l40-24 120 2-32 22z" fill="none"/>
+  </g>
+
+  <!-- Bottom ribbon with H & W -->
+  <path d="M120 610c110 42 418 42 528 0-10-34-26-60-44-70-140 36-300 36-440 0-18 10-34 36-44 70z" fill="url(#blueRibbon)"/>
+  <text x="384" y="640" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="56" font-weight="700" fill="#ffffff">H &amp; W</text>
+
+</svg>
+

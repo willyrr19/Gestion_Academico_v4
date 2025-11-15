@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Container, Row, Col, Card, Table, Button, Form, Badge, Alert } from 'react-bootstrap';
+import { Container, Row, Col, Card, Table, Button, Form, Badge } from 'react-bootstrap';
+import AutoDismissAlert from '../common/AutoDismissAlert.jsx';
 import api from '../../services/api';
 
 const GestionPermisos = ({ onBack }) => {
@@ -91,7 +92,7 @@ const GestionPermisos = ({ onBack }) => {
 
   const guardarPermisos = async () => {
     if (!rolSeleccionado) {
-      alert('Seleccione un rol');
+      setMensaje({ tipo: 'warning', texto: 'Seleccione un rol' });
       return;
     }
 
@@ -130,6 +131,30 @@ const GestionPermisos = ({ onBack }) => {
 
   return (
     <Container className="mt-4 fade-in">
+      {mensaje.texto && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            <AutoDismissAlert
+              variant={mensaje.tipo || 'info'}
+              delay={4000}
+              onClose={() => setMensaje({ tipo: '', texto: '' })}
+            >
+              {mensaje.texto}
+            </AutoDismissAlert>
+          </div>
+        </div>
+      )}
       <Card className="shadow-lg border-0">
         <Card.Header className="bg-warning text-dark">
           <Row className="align-items-center">
@@ -148,15 +173,6 @@ const GestionPermisos = ({ onBack }) => {
           </Row>
         </Card.Header>
         <Card.Body className="p-4">
-          {mensaje.texto && (
-            <Alert 
-              variant={mensaje.tipo} 
-              dismissible 
-              onClose={() => setMensaje({ tipo: '', texto: '' })}
-            >
-              {mensaje.texto}
-            </Alert>
-          )}
 
           <Row className="mb-4">
             <Col md={6}>

@@ -20,7 +20,11 @@ const DashboardAdmin = ({ usuario, onChangeView }) => {
   const tendAbortRef = useRef(null);
   const [anioTend, setAnioTend] = useState(new Date().getFullYear());
 
+  // Evitar doble ejecución de efectos en modo desarrollo (React.StrictMode)
+  const didInitRef = useRef(false);
   useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
     cargarEstadisticas();
     cargarAccesos();
     cargarTendencias();

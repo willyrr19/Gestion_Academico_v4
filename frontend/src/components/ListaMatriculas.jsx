@@ -8,10 +8,11 @@ import {
   Button,
   Form,
   Badge,
-   Spinner,
   Alert,
+  Spinner,
   Modal
 } from 'react-bootstrap';
+import AutoDismissAlert from './common/AutoDismissAlert.jsx';
 import api from '../services/api';
 
 const ListaMatriculas = ({ onBack }) => {
@@ -30,6 +31,7 @@ const ListaMatriculas = ({ onBack }) => {
   const [showDetalle, setShowDetalle] = useState(false);
   const [detalle, setDetalle] = useState(null);
   const [detalleLoading, setDetalleLoading] = useState(false);
+  const [mensaje, setMensaje] = useState({ tipo: '', texto: '' });
 
   const buscarMatriculas = useCallback(async () => {
     setLoading(true);
@@ -65,11 +67,11 @@ const ListaMatriculas = ({ onBack }) => {
     if (window.confirm('¿Está seguro de cancelar esta matrícula?')) {
       try {
         await api.cancelarMatricula(id);
-        alert('Matrícula cancelada correctamente');
+        setMensaje({ tipo: 'success', texto: 'Matrícula cancelada correctamente' });
         buscarMatriculas();
       } catch (error) {
         console.error('Error al cancelar matrícula:', error);
-        alert('Error al cancelar matrícula');
+        setMensaje({ tipo: 'danger', texto: 'Error al cancelar matrícula' });
       }
     }
   };
@@ -82,7 +84,7 @@ const ListaMatriculas = ({ onBack }) => {
       setDetalle(data);
     } catch (error) {
       console.error('Error al obtener detalle:', error);
-      alert('Error al obtener detalle de la matrícula');
+      setMensaje({ tipo: 'danger', texto: 'Error al obtener detalle de la matrícula' });
       setShowDetalle(false);
     } finally {
       setDetalleLoading(false);
@@ -153,11 +155,11 @@ const ListaMatriculas = ({ onBack }) => {
         w.document.write(html);
         w.document.close();
       } else {
-        alert('Bloqueo de ventanas emergentes: permita pop-ups para imprimir.');
+        setMensaje({ tipo: 'warning', texto: 'Bloqueo de ventanas emergentes: permita pop-ups para imprimir.' });
       }
     } catch (error) {
       console.error('Error al preparar impresión:', error);
-      alert('No fue posible imprimir la matrícula');
+      setMensaje({ tipo: 'danger', texto: 'No fue posible imprimir la matrícula' });
     }
   };
 
@@ -207,6 +209,30 @@ const ListaMatriculas = ({ onBack }) => {
 
   return (
     <Container className="py-3">
+      {mensaje.texto && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            <AutoDismissAlert
+              variant={mensaje.tipo || 'info'}
+              delay={4000}
+              onClose={() => setMensaje({ tipo: '', texto: '' })}
+            >
+              {mensaje.texto}
+            </AutoDismissAlert>
+          </div>
+        </div>
+      )}
       {/* Encabezado */}
       <div className="d-flex align-items-center justify-content-between mb-3">
         <h4 className="mb-0">Consultar Matrículas</h4>

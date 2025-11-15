@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Container, Row, Col, Card, Form, Button } from 'react-bootstrap';
+import { Container, Row, Col, Card, Form, Button, Modal } from 'react-bootstrap';
 import api from '../../services/api';
 import AutoDismissAlert from '../common/AutoDismissAlert.jsx';
 
@@ -10,15 +10,39 @@ const RecuperarPassword = ({ onBack }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  const [showHelp, setShowHelp] = useState(false);
+
+  const validarDocumentoExistente = async () => {
+    const doc = (documento || '').trim();
+    if (!doc) return;
+    try {
+      const res = await api.buscarPersonaPorDocumento(doc);
+      if (!res?.success || !res?.persona) {
+        setError('El número de documento ingresado no está registrado en nuestro sistema. Por favor verifique los datos e intente nuevamente');
+      }
+    } catch (_) {
+      // Ignorar: la verificación final se hace al enviar
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    // No limpiar error antes de validar; asegurar que se muestre
     setInfo('');
     const doc = (documento || '').trim();
     if (!doc) {
       setError('Ingrese su número de documento');
       return;
+    }
+    // Validación previa: documento debe existir
+    try {
+      const res = await api.buscarPersonaPorDocumento(doc);
+      if (!res?.success || !res?.persona) {
+        setError('El número de documento ingresado no está registrado en nuestro sistema. Por favor verifique los datos e intente nuevamente');
+        return;
+      }
+    } catch (_) {
+      // Ignorar error de red; mostrar mensaje al enviar si falla
     }
     try {
       setLoading(true);
@@ -33,14 +57,11 @@ const RecuperarPassword = ({ onBack }) => {
         setError(data.error || 'No se pudo registrar la solicitud');
       }
     } catch (e) {
-      const endpoint = '/api/usuarios/recuperacion';
-      const baseMsg = e?.message ? String(e.message) : 'Error al enviar la solicitud';
-      // Si es un fallo de red (fetch abort / CORS / proxy), normalmente es TypeError sin status
+      // Mensaje amigable y no técnico para fallos de envío/ conexión
       if (e && e.name === 'TypeError') {
-        setError(`Error de red: no se pudo conectar con el servidor (${endpoint}). Verifique que el backend esté activo en http://localhost:3001.`);
+        setError('No fue posible procesar la solicitud en este momento. Intente nuevamente más tarde o contacte al administrador.');
       } else {
-        // Mostrar mensaje de backend incluyendo posible "HTTP <status>"
-        setError(`${baseMsg} (${endpoint})`);
+        setError('No fue posible procesar la solicitud. Intente nuevamente o contacte al administrador.');
       }
       // Log detallado para diagnósticos
       // eslint-disable-next-line no-console
@@ -61,8 +82,14 @@ const RecuperarPassword = ({ onBack }) => {
                 <div className="text-muted small mb-3">Ingrese su número de documento para notificar al administrador.</div>
 
                 {error && (
-                  <AutoDismissAlert variant="danger" delay={4000} onClose={() => setError('')}>
+                  <AutoDismissAlert variant="warning" delay={4000} onClose={() => setError('')}>
                     {error}
+                    <div className="mt-2">
+                      <Button variant="outline-warning" size="sm" onClick={() => setShowHelp(true)}>
+                        <i className="bi bi-life-preserver me-1"></i>
+                        Ayuda
+                      </Button>
+                    </div>
                   </AutoDismissAlert>
                 )}
 
@@ -89,6 +116,7 @@ const RecuperarPassword = ({ onBack }) => {
                       placeholder="Ingrese su número de documento"
                       value={documento}
                       onChange={(e) => setDocumento(e.target.value)}
+                      onBlur={validarDocumentoExistente}
                     />
                   </Form.Group>
 
@@ -117,6 +145,41 @@ const RecuperarPassword = ({ onBack }) => {
           </Col>
         </Row>
       </Container>
+
+      {/* Modal de ayuda / soporte */}
+      <Modal show={showHelp} onHide={() => setShowHelp(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title>¿Necesitas ayuda?</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <p className="mb-3">
+            Si tu documento no está registrado, puedes contactar soporte o
+            verificar tu estado de registro.
+          </p>
+          <div className="d-flex gap-2 flex-wrap">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setShowHelp(false);
+                // Mantenerse en recuperación y mostrar guía
+              }}
+            >
+              <i className="bi bi-question-circle me-1"></i>
+              Guía de recuperación
+            </Button>
+            <Button
+              variant="outline-dark"
+              onClick={() => {
+                setShowHelp(false);
+                window.open('mailto:soporte@sistema.local?subject=Verificaci%C3%B3n%20de%20registro&body=Hola%2C%20necesito%20verificar%20mi%20estado%20de%20registro.', '_blank');
+              }}
+            >
+              <i className="bi bi-envelope me-1"></i>
+              Contactar soporte
+            </Button>
+          </div>
+        </Modal.Body>
+      </Modal>
     </section>
   );
 };

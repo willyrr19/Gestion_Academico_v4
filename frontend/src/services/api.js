@@ -1,4 +1,16 @@
 const API_URL = '/api';
+let authToken = null;
+try { authToken = localStorage.getItem('token') || null; } catch (_) {}
+
+const setToken = (t) => { authToken = t || null; try { if (t) localStorage.setItem('token', t); else localStorage.removeItem('token'); } catch (_) {} };
+const clearToken = () => { setToken(null); };
+const authHeaders = () => (authToken ? { Authorization: `Bearer ${authToken}` } : {});
+
+const _origFetch = (typeof window !== 'undefined' && window.fetch) ? window.fetch.bind(window) : fetch;
+const fetch = (url, options = {}) => {
+  const headers = { ...(options.headers || {}), ...authHeaders() };
+  return _origFetch(url, { ...options, headers });
+};
 
 const handleResponse = async (response) => {
   const contentType = response.headers.get('content-type') || '';
@@ -16,8 +28,22 @@ const handleResponse = async (response) => {
   }
 
   if (!response.ok) {
-    const msg = (payload && (payload.error || payload.message)) || `HTTP ${response.status}`;
-    throw new Error(msg);
+    // Si la respuesta no es JSON (p.ej. error del proxy) o es un 5xx,
+    // evitar mostrar detalles técnicos y devolver un mensaje amigable.
+    const isJson = contentType.includes('application/json');
+    const isServerError = response.status >= 500;
+    if (!isJson || isServerError) {
+      const err = new Error('No fue posible procesar la solicitud en este momento. Intente nuevamente más tarde o contacte al administrador.');
+      err.name = 'NetworkError';
+      throw err;
+    }
+
+    const msg = (payload && (payload.error || payload.message))
+      || 'Ocurrió un problema al procesar su solicitud. Intente nuevamente más tarde.';
+    const err = new Error(msg);
+    // Marcar como ApplicationError para distinguir de fallos de red
+    err.name = 'ApplicationError';
+    throw err;
   }
 
   // Evitar "Unexpected end of JSON" devolviendo objeto vacío cuando no hay cuerpo
@@ -78,6 +104,42 @@ const api = {
     return handleResponse(response);
   },
 
+  // LOGS DOCUMENTOS
+  logDocumentoEvento: async ({ tipo, id_matricula, detalle }) => {
+    const response = await fetch(`${API_URL}/logs/documentos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo, id_matricula, detalle })
+    });
+    return handleResponse(response);
+  },
+
+  // SOPORTE
+  enviarContactoSoporte: async ({ nombre, email, telefono, tipo_usuario, documento, motivo, mensaje, id_persona = null }) => {
+    const response = await fetch(`${API_URL}/soporte/contacto`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nombre, email, telefono, tipo_usuario, documento, motivo, mensaje, id_persona })
+    });
+    return handleResponse(response);
+  },
+
+  getSolicitudesSoporte: async (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    const url = query ? `${API_URL}/soporte/solicitudes?${query}` : `${API_URL}/soporte/solicitudes`;
+    const response = await fetch(url);
+    return handleResponse(response);
+  },
+
+  actualizarEstadoSoporte: async (id, estado) => {
+    const response = await fetch(`${API_URL}/soporte/solicitudes/${id}/estado`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ estado })
+    });
+    return handleResponse(response);
+  },
+
   // ESTUDIANTES
   buscarEstudiantePorDocumento: async (documento) => {
     const response = await fetch(`${API_URL}/estudiante/documento/${encodeURIComponent(documento)}`);
@@ -90,6 +152,11 @@ const api = {
 
   getResponsables: async (idEstudiante) => {
     const response = await fetch(`${API_URL}/estudiante/${idEstudiante}/responsables`);
+    return handleResponse(response);
+  },
+
+  getAsignaturasEstudiante: async (idEstudiante) => {
+    const response = await fetch(`${API_URL}/estudiante/${idEstudiante}/asignaturas`);
     return handleResponse(response);
   },
 
@@ -228,6 +295,33 @@ const api = {
 
   eliminarMunicipio: async (id) => {
     const response = await fetch(`${API_URL}/municipios/${id}`, { method: 'DELETE' });
+    return handleResponse(response);
+  },
+
+  cambiarEstadoPais: async (id, activo) => {
+    const response = await fetch(`${API_URL}/paises/${id}/estado`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activo })
+    });
+    return handleResponse(response);
+  },
+
+  cambiarEstadoDepartamento: async (id, activo) => {
+    const response = await fetch(`${API_URL}/departamentos/${id}/estado`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activo })
+    });
+    return handleResponse(response);
+  },
+
+  cambiarEstadoMunicipio: async (id, activo) => {
+    const response = await fetch(`${API_URL}/municipios/${id}/estado`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activo })
+    });
     return handleResponse(response);
   },
 
@@ -416,6 +510,11 @@ const api = {
     return handleResponse(response);
   },
 
+  getDependenciasPersona: async (id) => {
+    const response = await fetch(`${API_URL}/personas/${id}/dependencias`);
+    return handleResponse(response);
+  },
+
   eliminarPersona: async (id) => {
     const response = await fetch(`${API_URL}/personas/${id}`, { method: 'DELETE' });
     return handleResponse(response);
@@ -456,6 +555,28 @@ const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id_mensaje, id_persona })
+    });
+    return handleResponse(response);
+  },
+
+  eliminarConversacion: async (idConversacion, idPersona) => {
+    const response = await fetch(`${API_URL}/mensajes/conversacion/${idConversacion}?idPersona=${idPersona}`, {
+      method: 'DELETE'
+    });
+    return handleResponse(response);
+  },
+
+  eliminarMensaje: async (idMensaje, idPersona) => {
+    const response = await fetch(`${API_URL}/mensajes/${idMensaje}?idPersona=${idPersona}`, {
+      method: 'DELETE'
+    });
+    return handleResponse(response);
+  },
+
+  // Admin bootstrap
+  bootstrapAdmin: async () => {
+    const response = await fetch(`${API_URL}/admin/bootstrap`, {
+      method: 'POST'
     });
     return handleResponse(response);
   },
@@ -544,6 +665,16 @@ cambiarEstadoUsuario: async (id, activo) => {
   return handleResponse(response);
 },
 
+eliminarUsuario: async (id) => {
+  const response = await fetch(`${API_URL}/usuarios/${id}`, { method: 'DELETE' });
+  return handleResponse(response);
+},
+
+getUsuarioPorPersona: async (idPersona) => {
+  const response = await fetch(`${API_URL}/usuarios/persona/${idPersona}`);
+  return handleResponse(response);
+},
+
 // ACCESOS DE USUARIOS
 getAccesosUsuarios: async (tipo, limit = 100, options = {}) => {
   const params = new URLSearchParams();
@@ -560,14 +691,27 @@ getConfiguracion: async () => {
   return handleResponse(response);
 },
 
-guardarConfiguracion: async (datos) => {
-  const response = await fetch(`${API_URL}/configuracion`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(datos)
-  });
-  return handleResponse(response);
-},
+  guardarConfiguracion: async (datos) => {
+    const response = await fetch(`${API_URL}/configuracion`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datos)
+    });
+    return handleResponse(response);
+  },
+
+  // CREDENCIALES
+  enviarCredencialesUsuario: async ({ documento, id_persona, username, mensaje }) => {
+    const response = await fetch(`${API_URL}/usuarios/enviar-credenciales`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ documento, id_persona, username, mensaje })
+    });
+    return handleResponse(response);
+  },
 };
+
+api.setToken = setToken;
+api.clearToken = clearToken;
 
 export default api;

@@ -40,11 +40,11 @@ const NavigationBar = ({ usuario, onLogout, onNavigate }) => {
       <Container>
         <Navbar.Brand className="brand d-flex align-items-center">
           <div className="brand-mark me-2 d-flex align-items-center justify-content-center">
-            <i className="bi bi-mortarboard-fill"></i>
+            <img src="/edusav-crest.jpg" alt="EDUSAV H&W" className="brand-logo" />
           </div>
           <div className="brand-text">
-            <div className="brand-title">EduAnalytics</div>
-            <div className="brand-subtitle">Sistema de Gestión Educativa</div>
+            <div className="brand-title">EDUSAV</div>
+            <div className="brand-subtitle">H&amp;W</div>
           </div>
         </Navbar.Brand>
         <Navbar.Toggle aria-controls="main-navbar" />

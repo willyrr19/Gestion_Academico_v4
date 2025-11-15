@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 566 375">
+  <rect x="0" y="0" width="566" height="375" rx="18" fill="#0a56aa"/>
+  <g fill="#ffffff">
+    <g transform="translate(183,46)">
+      <path d="M0 84 C0 48 26 24 62 24 L94 24 C122 24 148 34 166 50 C184 34 210 24 238 24 L270 24 C306 24 332 48 332 84 L332 160 C310 146 278 140 238 140 C206 140 178 144 158 154 C138 144 110 140 78 140 C38 140 6 146 0 160 Z"/>
+      <rect x="146" y="24" width="40" height="64"/>
+      <path d="M166 24 L166 72 L186 52 L186 24 Z" fill="#0a56aa"/>
+      <path d="M12 160 C40 148 70 144 98 144 C132 144 160 150 176 160" fill="none" stroke="#ffffff" stroke-width="6"/>
+      <path d="M156 160 C172 150 200 144 234 144 C262 144 292 148 320 160" fill="none" stroke="#ffffff" stroke-width="6"/>
+    </g>
+    <text x="283" y="236" text-anchor="middle" font-family="Inter, Segoe UI, Arial" font-size="96" font-weight="700">EDUSAV</text>
+    <text x="283" y="300" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="40" font-weight="600">H&amp;W</text>
+  </g>
+</svg>
+

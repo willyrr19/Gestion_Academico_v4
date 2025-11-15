@@ -75,6 +75,30 @@ const GestionRoles = ({ onBack }) => {
 
   return (
     <Container className="mt-4 fade-in">
+      {mensaje.texto && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            <AutoDismissAlert
+              variant={mensaje.tipo || 'info'}
+              delay={4000}
+              onClose={() => setMensaje({ tipo: '', texto: '' })}
+            >
+              {mensaje.texto}
+            </AutoDismissAlert>
+          </div>
+        </div>
+      )}
       <Card className="shadow-lg border-0">
         <Card.Header className="bg-secondary text-white">
           <Row className="align-items-center">
@@ -97,15 +121,6 @@ const GestionRoles = ({ onBack }) => {
           </Row>
         </Card.Header>
         <Card.Body className="p-4">
-          {mensaje.texto && (
-            <AutoDismissAlert
-              variant={mensaje.tipo || 'info'}
-              delay={4000}
-              onClose={() => setMensaje({ tipo: '', texto: '' })}
-            >
-              {mensaje.texto}
-            </AutoDismissAlert>
-          )}
 
           <Table striped bordered hover responsive>
             <thead className="table-dark">

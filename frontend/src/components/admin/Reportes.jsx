@@ -231,15 +231,29 @@ const Reportes = ({ onBack }) => {
 
   return (
     <Container className="py-4">
+      {error && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: 0,
+            right: 0,
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ maxWidth: 640, width: '100%', pointerEvents: 'auto' }}>
+            <AutoDismissAlert variant="danger" delay={4000} onClose={() => setError('')}>
+              {error}
+            </AutoDismissAlert>
+          </div>
+        </div>
+      )}
       <Button variant="link" className="mb-2" onClick={onBack}>
         ← Volver
       </Button>
-
-      {error && (
-        <AutoDismissAlert variant="danger" delay={4000} onClose={() => setError('')}>
-          {error}
-        </AutoDismissAlert>
-      )}
 
       <Row className="mb-3">
         <Col md={3}>

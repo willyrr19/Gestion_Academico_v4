@@ -5,6 +5,9 @@ import api from '../services/api';
 const FormularioMatricula = ({ onBack }) => {
   const [loading, setLoading] = useState(false);
   const [mensaje, setMensaje] = useState({ tipo: '', texto: '' });
+  const [usuarioPlataforma, setUsuarioPlataforma] = useState({ creado: false });
+  const [credenciales, setCredenciales] = useState({ estado: '', previewUrl: null });
+  const [reenviando, setReenviando] = useState(false);
   const [grados, setGrados] = useState([]);
   const [cursos, setCursos] = useState([]);
 
@@ -50,6 +53,8 @@ const FormularioMatricula = ({ onBack }) => {
           tipo: 'success',
           texto: `Matrícula registrada exitosamente. Número: ${resultado.numero_matricula}`
         });
+        setUsuarioPlataforma({ creado: !!resultado.usuario_creado });
+        setCredenciales(resultado.credenciales || { estado: '', previewUrl: null });
         // Limpiar formulario
         setFormData({
           id_estudiante: '',
@@ -98,6 +103,56 @@ const FormularioMatricula = ({ onBack }) => {
             >
               <i className={`bi ${mensaje.tipo === 'success' ? 'bi-check-circle' : 'bi-exclamation-triangle'} me-2`}></i>
               {mensaje.texto}
+            </Alert>
+          )}
+
+          {mensaje.tipo === 'success' && (
+            <Alert variant="info" role="status">
+              <div className="d-flex flex-column gap-1">
+                <div>
+                  <i className="bi bi-person-badge me-2" aria-hidden="true"></i>
+                  Usuario de plataforma: {usuarioPlataforma.creado ? 'CREADO' : 'EXISTENTE/NO CREADO'}
+                </div>
+                {usuarioPlataforma.creado && (
+                  <div>
+                    <i className="bi bi-shield-lock me-2" aria-hidden="true"></i>
+                    Estado de credenciales: {credenciales?.estado || 'desconocido'}
+                    {credenciales?.previewUrl && (
+                      <>
+                        {' '}| Vista de correo (pruebas): 
+                        <a href={credenciales.previewUrl} target="_blank" rel="noreferrer">abrir</a>
+                      </>
+                    )}
+                  </div>
+                )}
+                <div className="mt-2">
+                  <Button
+                    variant="outline-primary"
+                    size="sm"
+                    aria-label="Reenviar credenciales"
+                    disabled={reenviando}
+                    onClick={async () => {
+                      setReenviando(true);
+                      try {
+                        // Intentar resolver documento del estudiante
+                        if (!formData.id_estudiante) throw new Error('Seleccione un estudiante para reenviar');
+                        const info = await api.getEstudianteInfo(formData.id_estudiante);
+                        const doc = info?.numero_identificacion || info?.persona?.numero_identificacion;
+                        if (!doc) throw new Error('No se pudo obtener el documento del estudiante');
+                        const r = await api.enviarCredencialesUsuario({ documento: doc });
+                        setCredenciales({ estado: 'enviadas', previewUrl: r.previewUrl || null });
+                        setMensaje({ tipo: 'success', texto: 'Credenciales reenviadas correctamente' });
+                      } catch (err) {
+                        setMensaje({ tipo: 'danger', texto: err.message || 'No fue posible reenviar credenciales' });
+                      } finally {
+                        setReenviando(false);
+                      }
+                    }}
+                  >
+                    {reenviando ? (<><Spinner animation="border" size="sm" className="me-2"/>Reenviando...</>) : (<><i className="bi bi-envelope-arrow-up me-2"></i>Reenviar credenciales</>)}
+                  </Button>
+                </div>
+              </div>
             </Alert>
           )}
 

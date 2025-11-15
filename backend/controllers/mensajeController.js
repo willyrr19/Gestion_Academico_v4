@@ -50,6 +50,23 @@ const ensureMessageTables = async () => {
         INDEX idx_estado (estado)
       ) ENGINE=InnoDB;
     `);
+
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS mensaje_borrado (
+        id_mensaje INT NOT NULL,
+        id_persona INT NOT NULL,
+        fecha DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id_mensaje, id_persona)
+      ) ENGINE=InnoDB;
+    `);
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS conversacion_borrada (
+        id_conversacion INT NOT NULL,
+        id_persona INT NOT NULL,
+        fecha DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id_conversacion, id_persona)
+      ) ENGINE=InnoDB;
+    `);
   } catch (e) {
     console.warn('No se pudieron asegurar tablas de mensajería:', e.message);
   }
@@ -89,7 +106,12 @@ exports.crearConversacion = async (req, res) => {
       destinatariosFinal = rows.map(r => r.id_persona);
     }
 
-    // Insertar destinatarios de la conversación
+    // Incluir siempre al creador como participante para que reciba y vea en su inbox
+    if (!destinatariosFinal.includes(Number(creador_persona_id))) {
+      destinatariosFinal.push(Number(creador_persona_id));
+    }
+
+    // Insertar destinatarios de la conversación (deduplicados)
     for (const idPersona of destinatariosFinal) {
       await connection.execute(
         `INSERT IGNORE INTO conversacion_destinatario (id_conversacion, id_persona) VALUES (?, ?)`,
@@ -141,7 +163,24 @@ exports.enviarMensaje = async (req, res) => {
     }
 
     await connection.commit();
-    res.json({ success: true, id_mensaje: idMensaje });
+
+    // Generar correo de prueba en cada envío (Responder y enviar)
+    let emailStatus = 'no_enviado';
+    let previewUrl = null;
+    try {
+      const { sendMail } = require('../services/mailer');
+      const subject = `Nuevo mensaje en conversación #${id_conversacion}`;
+      const text = contenido;
+      const adminTo = process.env.ADMIN_EMAIL || process.env.SMTP_FROM;
+      const r = await sendMail({ to: adminTo, subject, text });
+      emailStatus = r.status;
+      previewUrl = r.previewUrl || null;
+    } catch (e) {
+      emailStatus = 'error';
+      console.warn('Correo de prueba (mensajes) falló:', e.message);
+    }
+
+    res.json({ success: true, id_mensaje: idMensaje, emailStatus, previewUrl });
   } catch (error) {
     await connection.rollback();
     console.error('Error enviarMensaje:', error);
@@ -163,13 +202,34 @@ exports.getInbox = async (req, res) => {
              (SELECT fecha_envio FROM mensaje m WHERE m.id_conversacion = c.id_conversacion ORDER BY fecha_envio DESC LIMIT 1) as ultima_fecha
       FROM conversacion c
       WHERE EXISTS (SELECT 1 FROM conversacion_destinatario cd WHERE cd.id_conversacion = c.id_conversacion AND cd.id_persona = ?)
+         OR c.creador_persona_id = ?
+         AND NOT EXISTS (SELECT 1 FROM conversacion_borrada cb WHERE cb.id_conversacion = c.id_conversacion AND cb.id_persona = ?)
       ORDER BY ultima_fecha DESC
-    `, [idPersona, idPersona]);
+    `, [idPersona, idPersona, idPersona, idPersona]);
 
     res.json(rows);
   } catch (error) {
     console.error('Error getInbox:', error);
     res.status(500).json({ error: 'Error al obtener inbox' });
+  }
+};
+
+exports.borrarConversacion = async (req, res) => {
+  try {
+    await ensureMessageTables();
+    const { id } = req.params;
+    const { idPersona } = req.query;
+    const cid = Number(id);
+    const pid = Number(idPersona);
+    if (!cid || !pid) return res.status(400).json({ success: false, error: 'Parámetros inválidos' });
+    await pool.execute(
+      `INSERT IGNORE INTO conversacion_borrada (id_conversacion, id_persona) VALUES (?, ?)`,
+      [cid, pid]
+    );
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error borrarConversacion:', error);
+    res.status(500).json({ success: false, error: 'Error al borrar conversación' });
   }
 };
 
@@ -181,8 +241,11 @@ exports.getConversacion = async (req, res) => {
     const [mensajes] = await pool.execute(
       `SELECT m.id_mensaje, m.remitente_persona_id, m.contenido, m.adjunto_url, m.fecha_envio,
               (SELECT estado FROM mensaje_estado me WHERE me.id_mensaje = m.id_mensaje AND me.id_persona = ?) as estado
-       FROM mensaje m WHERE m.id_conversacion = ? ORDER BY m.fecha_envio ASC`,
-      [idPersona || 0, id]
+       FROM mensaje m 
+       WHERE m.id_conversacion = ?
+         AND NOT EXISTS (SELECT 1 FROM mensaje_borrado mb WHERE mb.id_mensaje = m.id_mensaje AND mb.id_persona = ?)
+       ORDER BY m.fecha_envio ASC`,
+      [idPersona || 0, id, idPersona || 0]
     );
     res.json(mensajes);
   } catch (error) {
@@ -222,5 +285,24 @@ exports.getNotificaciones = async (req, res) => {
   } catch (error) {
     console.error('Error getNotificaciones:', error);
     res.status(500).json({ error: 'Error al obtener notificaciones' });
+  }
+};
+
+exports.borrarMensaje = async (req, res) => {
+  try {
+    await ensureMessageTables();
+    const { id } = req.params;
+    const { idPersona } = req.query;
+    const mid = Number(id);
+    const pid = Number(idPersona);
+    if (!mid || !pid) return res.status(400).json({ success: false, error: 'Parámetros inválidos' });
+    await pool.execute(
+      `INSERT IGNORE INTO mensaje_borrado (id_mensaje, id_persona) VALUES (?, ?)`,
+      [mid, pid]
+    );
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error borrarMensaje:', error);
+    res.status(500).json({ success: false, error: 'Error al borrar mensaje' });
   }
 };

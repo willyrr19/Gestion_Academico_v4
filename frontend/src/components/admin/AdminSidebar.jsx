@@ -48,6 +48,11 @@ const AdminSidebar = ({ onNavigate }) => {
           </Nav.Link>
         </Nav.Item>
         <Nav.Item className="mb-2">
+          <Nav.Link onClick={() => onNavigate?.('admin-soporte')} className="text-dark">
+            <i className="bi bi-life-preserver me-2"></i> Soporte
+          </Nav.Link>
+        </Nav.Item>
+        <Nav.Item className="mb-2">
           <Nav.Link onClick={() => onNavigate?.('admin-recuperaciones')} className="text-dark">
             <i className="bi bi-key me-2"></i> Recuperaciones
             <span

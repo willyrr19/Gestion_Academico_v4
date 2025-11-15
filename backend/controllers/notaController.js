@@ -7,14 +7,15 @@ exports.getCalificaciones = async (req, res) => {
     const query = `
       SELECT 
         a.id_asignatura,
-        a.nombre as asignatura,
+        a.nombre AS asignatura,
         a.intensidad_horaria,
-        COALESCE(MAX(CASE WHEN cp.id_periodo = 1 THEN cp.calificacion END), 0.0) as periodo1,
-        COALESCE(MAX(CASE WHEN cp.id_periodo = 2 THEN cp.calificacion END), 0.0) as periodo2,
-        COALESCE(MAX(CASE WHEN cp.id_periodo = 3 THEN cp.calificacion END), 0.0) as periodo3,
-        COALESCE(MAX(CASE WHEN cp.id_periodo = 4 THEN cp.calificacion END), 0.0) as periodo4,
+        MAX(CASE WHEN cp.id_periodo = 1 THEN cp.calificacion END) AS periodo1,
+        MAX(CASE WHEN cp.id_periodo = 2 THEN cp.calificacion END) AS periodo2,
+        MAX(CASE WHEN cp.id_periodo = 3 THEN cp.calificacion END) AS periodo3,
+        MAX(CASE WHEN cp.id_periodo = 4 THEN cp.calificacion END) AS periodo4,
         n.nota_final,
-        ea.nombre as estado
+        ea.nombre AS estado,
+        SUM(CASE WHEN cp.id_periodo IN (1,2,3,4) THEN 1 ELSE 0 END) AS periodos_registrados
       FROM matricula m
       INNER JOIN curso c ON m.id_curso = c.id_curso
       INNER JOIN asignatura a ON c.id_grado = a.id_grado

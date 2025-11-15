@@ -150,6 +150,44 @@ const ensureUsuarioRolTable = async () => {
   }
 };
 
+const getOrCreateAdminRole = async () => {
+  const [roles] = await pool.execute('SELECT id_rol FROM rol WHERE LOWER(nombre) = "admin" LIMIT 1');
+  if (roles.length) return roles[0].id_rol;
+  const [ins] = await pool.execute('INSERT INTO rol (nombre, activo) VALUES ("admin", 1)');
+  return ins.insertId;
+};
+
+exports.bootstrapAdmin = async (req, res) => {
+  try {
+    await ensureUsuarioRolTable();
+    const adminRoleId = await getOrCreateAdminRole();
+    const [existing] = await pool.execute(
+      `SELECT COUNT(*) as cnt FROM usuario_rol ur 
+       INNER JOIN rol r ON ur.id_rol = r.id_rol 
+       WHERE LOWER(r.nombre) = 'admin'`
+    );
+    const admins = existing[0]?.cnt || 0;
+    const personaId = req.user?.persona;
+    if (!personaId) return res.status(400).json({ success:false, error:'Sesión inválida' });
+    const [users] = await pool.execute('SELECT id_usuario FROM usuario WHERE id_persona = ? LIMIT 1', [personaId]);
+    if (!users.length) return res.status(404).json({ success:false, error:'Usuario no encontrado' });
+    const idUsuario = users[0].id_usuario;
+    if (admins > 0) {
+      // Si ya existe admin, exigir que el solicitante sea admin para usar este endpoint
+      const [hasAdmin] = await pool.execute(
+        'SELECT 1 FROM usuario_rol WHERE id_usuario = ? AND id_rol = ? LIMIT 1',
+        [idUsuario, adminRoleId]
+      );
+      if (!hasAdmin.length) return res.status(403).json({ success:false, error:'Permisos insuficientes' });
+    }
+    await pool.execute('INSERT IGNORE INTO usuario_rol (id_usuario, id_rol) VALUES (?, ?)', [idUsuario, adminRoleId]);
+    res.json({ success:true, message:'Rol admin asignado', id_usuario:idUsuario });
+  } catch (error) {
+    console.error('Error bootstrapAdmin:', error);
+    res.status(500).json({ success:false, error:'Error al asignar rol admin' });
+  }
+};
+
 exports.getUsuarios = async (req, res) => {
   try {
     const query = `
@@ -201,6 +239,21 @@ exports.getUsuarios = async (req, res) => {
   }
 };
 
+// Obtener usuario(s) por id_persona
+exports.getUsuarioPorPersona = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.execute(
+      `SELECT id_usuario, username, activo, fecha_creacion, fecha_ultimo_acceso
+       FROM usuario WHERE id_persona = ? ORDER BY fecha_creacion DESC`,
+      [id]
+    );
+    res.json({ success: true, usuarios: rows });
+  } catch (error) {
+    console.error('Error getUsuarioPorPersona:', error);
+    res.status(500).json({ success: false, error: 'Error al consultar usuario asociado' });
+  }
+};
 // ==================== ACCESOS DE USUARIOS ====================
 const ensureAccesoTable = async () => {
   try {
@@ -335,31 +388,12 @@ exports.notificarRecuperacionPassword = async (req, res) => {
         `Fecha: ${(new Date()).toLocaleString()}`
       ].filter(Boolean).join('\n');
 
-      if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS && SMTP_FROM) {
-        const transporter = nodemailer.createTransport({
-          host: SMTP_HOST,
-          port: Number(SMTP_PORT),
-          secure: Number(SMTP_PORT) === 465,
-          auth: { user: SMTP_USER, pass: SMTP_PASS }
-        });
-        const adminTo = ADMIN_EMAIL || SMTP_FROM;
-        await transporter.sendMail({ from: SMTP_FROM, to: adminTo, subject: sujeto, text: texto });
-        notifyStatus = 'enviada';
-        console.log(`📧 Notificación enviada al administrador (${adminTo}) para ${tipoUsuario}:`, documento || username);
-      } else {
-        // Crear cuenta de prueba en Ethereal para envío verificable
-        const testAccount = await nodemailer.createTestAccount();
-        const transporter = nodemailer.createTransport({
-          host: 'smtp.ethereal.email',
-          port: 587,
-          secure: false,
-          auth: { user: testAccount.user, pass: testAccount.pass }
-        });
-        const info = await transporter.sendMail({ from: 'Sistema <no-reply@sistema.local>', to: testAccount.user, subject: sujeto, text: texto });
-        previewUrl = nodemailer.getTestMessageUrl(info);
-        notifyStatus = 'enviada_test';
-        console.log(`📧 [ETHEREAL] Notificación de recuperación enviada a bandeja de prueba. Vista previa: ${previewUrl}`);
-      }
+      const { sendMail } = require('../services/mailer');
+      const adminTo = ADMIN_EMAIL || SMTP_FROM;
+      const result = await sendMail({ to: adminTo, subject: sujeto, text: texto });
+      notifyStatus = result.status;
+      previewUrl = result.previewUrl || null;
+      console.log(`📧 Notificación al administrador (${adminTo}) estado: ${notifyStatus}`);
     } catch (e) {
       notifyStatus = 'error';
       console.warn('No se pudo enviar notificación al administrador:', e.message);
@@ -431,31 +465,24 @@ exports.atenderRecuperacionPassword = async (req, res) => {
       if (u.length) toEmail = u[0].email || null;
     }
 
+    // En modo prueba, generar correo sin requerir email del usuario
+    const forceTest = String(process.env.FORCE_TEST_EMAILS || '').toLowerCase();
+    if (!toEmail && (forceTest === 'true' || forceTest === '1' || forceTest === 'yes')) {
+      const { sendMail } = require('../services/mailer');
+      const adminTo = process.env.ADMIN_EMAIL || process.env.SMTP_FROM;
+      const subject = 'Atender recuperación (PRUEBA)';
+      const text = `${mensaje || 'Su solicitud ha sido atendida (modo prueba).'}`;
+      const r = await sendMail({ to: adminTo, subject, text });
+
+      await pool.execute('UPDATE usuario_recuperacion SET estado = ? WHERE id_recuperacion = ?', ['atendido', id]);
+      return res.json({ success: true, message: 'Solicitud atendida (modo prueba) y correo de prueba generado', emailStatus: r.status, previewUrl: r.previewUrl || null });
+    }
+
     if (!toEmail) {
       return res.status(400).json({ success: false, error: 'El usuario no tiene correo registrado. Actualice el email antes de atender.' });
     }
 
-    // Configurar transporter: SMTP real o fallback Ethereal
-    const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
-    let transporter = null;
-    let usingTest = false;
-    if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS && SMTP_FROM) {
-      transporter = nodemailer.createTransport({
-        host: SMTP_HOST,
-        port: Number(SMTP_PORT),
-        secure: Number(SMTP_PORT) === 465,
-        auth: { user: SMTP_USER, pass: SMTP_PASS }
-      });
-    } else {
-      const testAccount = await nodemailer.createTestAccount();
-      transporter = nodemailer.createTransport({
-        host: 'smtp.ethereal.email',
-        port: 587,
-        secure: false,
-        auth: { user: testAccount.user, pass: testAccount.pass }
-      });
-      usingTest = true;
-    }
+    const { sendMail } = require('../services/mailer');
 
     // Generar token de restablecimiento y enlace
     const personaId = rec.id_persona || null;
@@ -473,6 +500,16 @@ exports.atenderRecuperacionPassword = async (req, res) => {
     }
 
     if (!rec.id_persona) {
+      // En modo prueba, permitir continuar sin persona válida
+      if (forceTest === 'true' || forceTest === '1' || forceTest === 'yes') {
+        const { sendMail } = require('../services/mailer');
+        const adminTo = process.env.ADMIN_EMAIL || process.env.SMTP_FROM;
+        const subject = 'Atender recuperación (PRUEBA sin persona)';
+        const text = `${mensaje || 'Solicitud atendida en modo prueba sin persona vinculada.'}`;
+        const r = await sendMail({ to: adminTo, subject, text });
+        await pool.execute('UPDATE usuario_recuperacion SET estado = ? WHERE id_recuperacion = ?', ['atendido', id]);
+        return res.json({ success: true, message: 'Solicitud atendida (modo prueba) sin persona', emailStatus: r.status, previewUrl: r.previewUrl || null });
+      }
       return res.status(400).json({ success: false, error: 'No se pudo asociar la solicitud a una persona válida.' });
     }
 
@@ -483,9 +520,10 @@ exports.atenderRecuperacionPassword = async (req, res) => {
     const subject = 'Enlace para restablecer su contraseña';
     const text = `${mensaje || 'Su solicitud ha sido atendida.'}\n\nUse el siguiente enlace para restablecer su contraseña. Es válido por tiempo limitado:\n${resetLink}\n\nSi usted no solicitó este proceso, ignore este mensaje.`;
 
+    const { SMTP_FROM } = process.env;
     const mailFrom = SMTP_FROM || 'Sistema <no-reply@sistema.local>';
-    const info = await transporter.sendMail({ from: mailFrom, to: toEmail, subject, text });
-    const previewUrl = usingTest ? nodemailer.getTestMessageUrl(info) : null;
+    const sendRes = await sendMail({ to: toEmail, subject, text, from: mailFrom });
+    const previewUrl = sendRes.previewUrl || null;
 
     // Actualizar estado a atendido
     await pool.execute('UPDATE usuario_recuperacion SET estado = ? WHERE id_recuperacion = ?', ['atendido', id]);
@@ -501,7 +539,7 @@ exports.atenderRecuperacionPassword = async (req, res) => {
       console.warn('Auditoría atender_recuperacion falló:', e.message);
     }
 
-    res.json({ success: true, message: 'Solicitud atendida y enlace enviado por correo', emailStatus: usingTest ? 'enviada_test' : 'enviada', previewUrl });
+    res.json({ success: true, message: 'Solicitud atendida y enlace enviado por correo', emailStatus: sendRes.status, previewUrl });
   } catch (error) {
     console.error('Error atenderRecuperacionPassword:', error);
     res.status(500).json({ success: false, error: 'Error al atender solicitud' });
@@ -569,30 +607,12 @@ exports.completarRecuperacionPassword = async (req, res) => {
       if (p.length) toEmail = p[0].email || null;
 
       if (toEmail) {
-        const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
+        const { sendMail } = require('../services/mailer');
         const subject = 'Su contraseña ha sido actualizada';
         const text = `${mensaje || 'Su solicitud fue atendida.'}\n\nSe ha cambiado su contraseña por el administrador. Si usted no solicitó este proceso, contacte soporte.`;
-        if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS && SMTP_FROM) {
-          const transporter = nodemailer.createTransport({
-            host: SMTP_HOST,
-            port: Number(SMTP_PORT),
-            secure: Number(SMTP_PORT) === 465,
-            auth: { user: SMTP_USER, pass: SMTP_PASS }
-          });
-          await transporter.sendMail({ from: SMTP_FROM, to: toEmail, subject, text });
-          emailStatus = 'enviada';
-        } else {
-          const testAccount = await nodemailer.createTestAccount();
-          const transporter = nodemailer.createTransport({
-            host: 'smtp.ethereal.email',
-            port: 587,
-            secure: false,
-            auth: { user: testAccount.user, pass: testAccount.pass }
-          });
-          const info = await transporter.sendMail({ from: 'Sistema <no-reply@sistema.local>', to: testAccount.user, subject, text });
-          previewUrl = nodemailer.getTestMessageUrl(info);
-          emailStatus = 'enviada_test';
-        }
+        const r = await sendMail({ to: toEmail, subject, text });
+        emailStatus = r.status;
+        previewUrl = r.previewUrl || null;
       }
     } catch (e) {
       emailStatus = 'error';
@@ -776,6 +796,31 @@ exports.actualizarUsuario = async (req, res) => {
   }
 };
 
+// Eliminar usuario (y limpiar roles múltiples si existen)
+exports.eliminarUsuario = async (req, res) => {
+  try {
+    const { id } = req.params;
+    // Verificar existencia
+    const [u] = await pool.execute('SELECT id_usuario FROM usuario WHERE id_usuario = ? LIMIT 1', [id]);
+    if (!u.length) {
+      return res.status(404).json({ success: false, error: 'Usuario no encontrado' });
+    }
+
+    // Limpiar roles múltiples si la tabla existe
+    try {
+      await ensureUsuarioRolTable();
+      await pool.execute('DELETE FROM usuario_rol WHERE id_usuario = ?', [id]);
+    } catch (_) { /* ignorar fallos silenciosamente */ }
+
+    // Eliminar usuario
+    await pool.execute('DELETE FROM usuario WHERE id_usuario = ?', [id]);
+    res.json({ success: true, message: 'Usuario eliminado correctamente' });
+  } catch (error) {
+    console.error('Error eliminarUsuario:', error);
+    res.status(500).json({ success: false, error: 'Error al eliminar usuario' });
+  }
+};
+
 exports.cambiarEstadoUsuario = async (req, res) => {
   try {
     const { id } = req.params;
@@ -842,5 +887,81 @@ exports.guardarConfiguracion = async (req, res) => {
       success: false,
       error: 'Error al guardar configuración' 
     });
+  }
+};
+
+// ==================== CREDENCIALES (ENVÍO/REENVÍO) ====================
+exports.enviarCredencialesUsuario = async (req, res) => {
+  try {
+    const { documento, id_persona, username, mensaje } = req.body || {};
+    // Resolver id_persona y correo
+    let personaId = null;
+    let toEmail = null;
+    let nombre = '';
+    let userNameFinal = username || null;
+
+    if (id_persona) {
+      const [p] = await pool.execute('SELECT id_persona, email, numero_identificacion, primer_nombre, primer_apellido FROM persona WHERE id_persona = ? LIMIT 1', [id_persona]);
+      if (p.length) {
+        personaId = p[0].id_persona;
+        toEmail = p[0].email || null;
+        nombre = `${p[0].primer_nombre} ${p[0].primer_apellido}`;
+        userNameFinal = userNameFinal || p[0].numero_identificacion;
+      }
+    } else if (documento) {
+      const [p] = await pool.execute('SELECT id_persona, email, numero_identificacion, primer_nombre, primer_apellido FROM persona WHERE numero_identificacion = ? LIMIT 1', [documento]);
+      if (p.length) {
+        personaId = p[0].id_persona;
+        toEmail = p[0].email || null;
+        nombre = `${p[0].primer_nombre} ${p[0].primer_apellido}`;
+        userNameFinal = userNameFinal || p[0].numero_identificacion;
+      }
+    } else if (username) {
+      const [u] = await pool.execute('SELECT u.id_persona, pe.email, pe.primer_nombre, pe.primer_apellido FROM usuario u INNER JOIN persona pe ON u.id_persona = pe.id_persona WHERE u.username = ? LIMIT 1', [username]);
+      if (u.length) {
+        personaId = u[0].id_persona;
+        toEmail = u[0].email || null;
+        nombre = `${u[0].primer_nombre} ${u[0].primer_apellido}`;
+        userNameFinal = username;
+      }
+    }
+
+    if (!personaId) {
+      return res.status(404).json({ success: false, error: 'Persona/Usuario no encontrado' });
+    }
+    if (!toEmail) {
+      return res.status(400).json({ success: false, error: 'La persona no tiene correo registrado' });
+    }
+
+    // Generar token de reset y enviar correo
+    const { token } = await generateResetToken(personaId, 'credenciales');
+    const baseUrl = process.env.RESET_BASE_URL || 'http://localhost:5173/reset';
+    const resetLink = `${baseUrl}?token=${encodeURIComponent(token)}`;
+
+    // SMTP real o Ethereal
+    const { sendMail } = require('../services/mailer');
+
+    const mailFrom = SMTP_FROM || 'Sistema <no-reply@sistema.local>';
+    const subject = 'Credenciales de acceso y restablecimiento de contraseña';
+    const text = `${mensaje || 'Sus credenciales de acceso:'}\n\nUsuario: ${userNameFinal}\n` +
+      `Para seguridad, configure su contraseña usando este enlace temporal:\n${resetLink}\n\n` +
+      `Si no solicitó este mensaje, ignore este correo.`;
+
+    const r2 = await sendMail({ to: toEmail, subject, text, from: mailFrom });
+    const previewUrl = r2.previewUrl || null;
+
+    // Auditoría
+    try {
+      await ensureAdminAuditoriaTable();
+      await pool.execute(
+        'INSERT INTO admin_auditoria (accion, id_persona, detalle) VALUES (?, ?, ?)',
+        ['enviar_credenciales', personaId, `usuario ${userNameFinal}`]
+      );
+    } catch (_) {}
+
+    res.json({ success: true, message: 'Credenciales enviadas', previewUrl });
+  } catch (error) {
+    console.error('Error enviarCredencialesUsuario:', error);
+    res.status(500).json({ success: false, error: 'Error al enviar credenciales' });
   }
 };

@@ -34,15 +34,13 @@ exports.crearPais = async (req, res) => {
     if (!nombre) return res.status(400).json({ success: false, error: 'Nombre es requerido' });
 
     const includeCodigo = await hasColumn('pais', 'codigo');
+    const includeActivo = await hasColumn('pais', 'activo');
     const act = Number(activo) === 1 ? 1 : 0;
-    let sql, params;
-    if (includeCodigo) {
-      sql = 'INSERT INTO pais (nombre, codigo, activo) VALUES (?, ?, ?)';
-      params = [nombre, codigo || null, act];
-    } else {
-      sql = 'INSERT INTO pais (nombre, activo) VALUES (?, ?)';
-      params = [nombre, act];
-    }
+    let cols = ['nombre'];
+    let params = [nombre];
+    if (includeCodigo) { cols.push('codigo'); params.push(codigo || null); }
+    if (includeActivo) { cols.push('activo'); params.push(act); }
+    const sql = `INSERT INTO pais (${cols.join(', ')}) VALUES (${params.map(()=>'?').join(', ')})`;
 
     const [result] = await pool.execute(sql, params);
     res.json({ success: true, id_pais: result.insertId });
@@ -60,17 +58,15 @@ exports.actualizarPais = async (req, res) => {
   try {
     const { id } = req.params;
     const { nombre, codigo, activo } = req.body;
-
     const includeCodigo = await hasColumn('pais', 'codigo');
+    const includeActivo = await hasColumn('pais', 'activo');
     const act = Number(activo) === 1 ? 1 : 0;
-    let sql, params;
-    if (includeCodigo) {
-      sql = 'UPDATE pais SET nombre = ?, codigo = ?, activo = ? WHERE id_pais = ?';
-      params = [nombre, codigo || null, act, id];
-    } else {
-      sql = 'UPDATE pais SET nombre = ?, activo = ? WHERE id_pais = ?';
-      params = [nombre, act, id];
-    }
+    let sets = ['nombre = ?'];
+    let params = [nombre];
+    if (includeCodigo) { sets.push('codigo = ?'); params.push(codigo || null); }
+    if (includeActivo) { sets.push('activo = ?'); params.push(act); }
+    params.push(id);
+    const sql = `UPDATE pais SET ${sets.join(', ')} WHERE id_pais = ?`;
 
     await pool.execute(sql, params);
     res.json({ success: true });
@@ -98,6 +94,19 @@ exports.eliminarPais = async (req, res) => {
   }
 };
 
+// Cambiar estado País
+exports.cambiarEstadoPais = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { activo } = req.body;
+    await pool.execute('UPDATE pais SET activo = ? WHERE id_pais = ?', [Number(activo) === 1 ? 1 : 0, id]);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error cambiarEstadoPais:', error);
+    res.status(500).json({ success: false, error: 'Error al cambiar estado del país' });
+  }
+};
+
 // DEPARTAMENTOS
 exports.getDepartamentos = async (req, res) => {
   try {
@@ -118,12 +127,16 @@ exports.getDepartamentos = async (req, res) => {
 // Crear Departamento
 exports.crearDepartamento = async (req, res) => {
   try {
-    const { id_pais, nombre, activo } = req.body;
+    const { id_pais, nombre, activo, codigo } = req.body;
     if (!id_pais || !nombre) return res.status(400).json({ success: false, error: 'id_pais y nombre son requeridos' });
-    const [result] = await pool.execute(
-      'INSERT INTO departamento (id_pais, nombre, activo) VALUES (?, ?, ?)',
-      [id_pais, nombre, Number(activo) === 1 ? 1 : 0]
-    );
+    const includeActivo = await hasColumn('departamento', 'activo');
+    const includeCodigo = await hasColumn('departamento', 'codigo');
+    let cols = ['id_pais', 'nombre'];
+    let params = [id_pais, nombre];
+    if (includeCodigo) { cols.push('codigo'); params.push(codigo || null); }
+    if (includeActivo) { cols.push('activo'); params.push(Number(activo) === 1 ? 1 : 0); }
+    const sql = `INSERT INTO departamento (${cols.join(', ')}) VALUES (${params.map(()=>'?').join(', ')})`;
+    const [result] = await pool.execute(sql, params);
     res.json({ success: true, id_departamento: result.insertId });
   } catch (error) {
     console.error('Error crearDepartamento:', error);
@@ -141,11 +154,16 @@ exports.crearDepartamento = async (req, res) => {
 exports.actualizarDepartamento = async (req, res) => {
   try {
     const { id } = req.params;
-    const { id_pais, nombre, activo } = req.body;
-    await pool.execute(
-      'UPDATE departamento SET id_pais = ?, nombre = ?, activo = ? WHERE id_departamento = ?',
-      [id_pais, nombre, Number(activo) === 1 ? 1 : 0, id]
-    );
+    const { id_pais, nombre, activo, codigo } = req.body;
+    const includeActivo = await hasColumn('departamento', 'activo');
+    const includeCodigo = await hasColumn('departamento', 'codigo');
+    let sets = ['id_pais = ?', 'nombre = ?'];
+    let params = [id_pais, nombre];
+    if (includeCodigo) { sets.push('codigo = ?'); params.push(codigo || null); }
+    if (includeActivo) { sets.push('activo = ?'); params.push(Number(activo) === 1 ? 1 : 0); }
+    params.push(id);
+    const sql = `UPDATE departamento SET ${sets.join(', ')} WHERE id_departamento = ?`;
+    await pool.execute(sql, params);
     res.json({ success: true });
   } catch (error) {
     console.error('Error actualizarDepartamento:', error);
@@ -174,6 +192,19 @@ exports.eliminarDepartamento = async (req, res) => {
   }
 };
 
+// Cambiar estado Departamento
+exports.cambiarEstadoDepartamento = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { activo } = req.body;
+    await pool.execute('UPDATE departamento SET activo = ? WHERE id_departamento = ?', [Number(activo) === 1 ? 1 : 0, id]);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error cambiarEstadoDepartamento:', error);
+    res.status(500).json({ success: false, error: 'Error al cambiar estado del departamento' });
+  }
+};
+
 // MUNICIPIOS
 exports.getMunicipios = async (req, res) => {
   try {
@@ -192,12 +223,20 @@ exports.getMunicipios = async (req, res) => {
 // Crear Municipio
 exports.crearMunicipio = async (req, res) => {
   try {
-    const { id_departamento, nombre, activo } = req.body;
+    const { id_departamento, nombre, activo, codigo, codigo_dane } = req.body;
     if (!id_departamento || !nombre) return res.status(400).json({ success: false, error: 'id_departamento y nombre son requeridos' });
-    const [result] = await pool.execute(
-      'INSERT INTO municipio (id_departamento, nombre, activo) VALUES (?, ?, ?)',
-      [id_departamento, nombre, Number(activo) === 1 ? 1 : 0]
-    );
+
+    const includeActivo = await hasColumn('municipio', 'activo');
+    const includeCodigo = (await hasColumn('municipio', 'codigo')) || (await hasColumn('municipio', 'codigo_dane'));
+    const codigoCol = (await hasColumn('municipio', 'codigo')) ? 'codigo' : ((await hasColumn('municipio', 'codigo_dane')) ? 'codigo_dane' : null);
+
+    let sql = 'INSERT INTO municipio (id_departamento, nombre';
+    const params = [id_departamento, nombre];
+    if (includeCodigo && codigoCol) { sql += `, ${codigoCol}`; params.push(codigo ?? codigo_dane ?? null); }
+    if (includeActivo) { sql += ', activo'; params.push(Number(activo) === 1 ? 1 : 0); }
+    sql += ') VALUES (' + params.map(()=>'?').join(', ') + ')';
+
+    const [result] = await pool.execute(sql, params);
     res.json({ success: true, id_municipio: result.insertId });
   } catch (error) {
     console.error('Error crearMunicipio:', error);
@@ -215,11 +254,20 @@ exports.crearMunicipio = async (req, res) => {
 exports.actualizarMunicipio = async (req, res) => {
   try {
     const { id } = req.params;
-    const { id_departamento, nombre, activo } = req.body;
-    await pool.execute(
-      'UPDATE municipio SET id_departamento = ?, nombre = ?, activo = ? WHERE id_municipio = ?',
-      [id_departamento, nombre, Number(activo) === 1 ? 1 : 0, id]
-    );
+    const { id_departamento, nombre, activo, codigo, codigo_dane } = req.body;
+
+    const includeActivo = await hasColumn('municipio', 'activo');
+    const includeCodigo = (await hasColumn('municipio', 'codigo')) || (await hasColumn('municipio', 'codigo_dane'));
+    const codigoCol = (await hasColumn('municipio', 'codigo')) ? 'codigo' : ((await hasColumn('municipio', 'codigo_dane')) ? 'codigo_dane' : null);
+
+    let sql = 'UPDATE municipio SET id_departamento = ?, nombre = ?';
+    const params = [id_departamento, nombre];
+    if (includeCodigo && codigoCol) { sql += `, ${codigoCol} = ?`; params.push(codigo ?? codigo_dane ?? null); }
+    if (includeActivo) { sql += ', activo = ?'; params.push(Number(activo) === 1 ? 1 : 0); }
+    sql += ' WHERE id_municipio = ?';
+    params.push(id);
+
+    await pool.execute(sql, params);
     res.json({ success: true });
   } catch (error) {
     console.error('Error actualizarMunicipio:', error);
@@ -242,6 +290,19 @@ exports.eliminarMunicipio = async (req, res) => {
   } catch (error) {
     console.error('Error eliminarMunicipio:', error);
     res.status(500).json({ success: false, error: 'Error al eliminar municipio' });
+  }
+};
+
+// Cambiar estado Municipio
+exports.cambiarEstadoMunicipio = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { activo } = req.body;
+    await pool.execute('UPDATE municipio SET activo = ? WHERE id_municipio = ?', [Number(activo) === 1 ? 1 : 0, id]);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error cambiarEstadoMunicipio:', error);
+    res.status(500).json({ success: false, error: 'Error al cambiar estado del municipio' });
   }
 };
 

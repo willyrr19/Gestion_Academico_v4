@@ -1,5 +1,8 @@
 const express = require('express');
 const router = express.Router();
+const auth = require('../middleware/auth');
+const authorize = require('../middleware/authorize');
+const ownership = require('../middleware/ownership');
 const administracionController = require('../controllers/administracionController');
 
 // Controllers
@@ -10,9 +13,11 @@ const matriculaController = require('../controllers/matriculaController');
 const notaController = require('../controllers/notaController');
 const catalogoController = require('../controllers/catalogoController');
 const reporteController = require('../controllers/reporteController');
+const logController = require('../controllers/logController');
 const healthController = require('../controllers/healthController');
 const personaController = require('../controllers/personaController');
 const mensajeController = require('../controllers/mensajeController');
+const soporteController = require('../controllers/soporteController');
 
 // ==================== AUTENTICACIÓN ====================
 router.post('/login', authController.login);
@@ -21,9 +26,13 @@ router.post('/login', authController.login);
 router.get('/health', healthController.status);
 router.post('/echo', healthController.echo);
 
+// A partir de aquí, todas las rutas requieren autenticación
+router.use(auth);
+
 // ==================== ESTUDIANTES ====================
 router.get('/estudiante/:id', estudianteController.getInfo);
 router.get('/estudiante/:id/responsables', estudianteController.getResponsables);
+router.get('/estudiante/:id/asignaturas', estudianteController.getAsignaturasEstudiante);
 router.post('/estudiante', estudianteController.registrar);
 router.get('/estudiante/documento/:doc', estudianteController.buscarPorDocumento);
 
@@ -32,6 +41,7 @@ router.get('/personas', personaController.getPersonas);
 router.get('/persona/documento/:doc', personaController.buscarPorDocumento);
 router.post('/personas', personaController.crearPersona);
 router.put('/personas/:id', personaController.actualizarPersona);
+router.get('/personas/:id/dependencias', personaController.getDependencias);
 router.delete('/personas/:id', personaController.eliminarPersona);
 
 // ==================== DOCENTES ====================
@@ -39,31 +49,34 @@ router.get('/docente/:id', docenteController.getInfo);
 router.get('/docente/:id/cursos', docenteController.getCursosAsignados);
 
 // ==================== MATRÍCULAS ====================
-router.get('/matriculas', matriculaController.getMatriculas);
-router.get('/matriculas/:id', matriculaController.getDetalle);
-router.post('/matriculas', matriculaController.registrarMatricula);
-router.put('/matriculas/:id/cancelar', matriculaController.cancelarMatricula);
+router.get('/matriculas', authorize(['admin','docente']), matriculaController.getMatriculas);
+router.get('/matriculas/:id', authorize(['admin','docente']), matriculaController.getDetalle);
+router.post('/matriculas', authorize(['admin']), matriculaController.registrarMatricula);
+router.put('/matriculas/:id/cancelar', authorize(['admin']), matriculaController.cancelarMatricula);
 
 // ==================== NOTAS ====================
-router.get('/calificaciones/:idMatricula', notaController.getCalificaciones);
-router.post('/notas', notaController.registrarNota);
-router.put('/notas/:id', notaController.modificarNota);
-router.post('/notas/recalcular', notaController.recalcularTodas);
+router.get('/calificaciones/:idMatricula', authorize(['admin','docente','estudiante']), ownership.estudiantePuedeVerCalificaciones, notaController.getCalificaciones);
+router.post('/notas', authorize(['admin','docente']), notaController.registrarNota);
+router.put('/notas/:id', authorize(['admin','docente']), notaController.modificarNota);
+router.post('/notas/recalcular', authorize(['admin']), notaController.recalcularTodas);
 
 // ==================== CATÁLOGOS ====================
 router.get('/paises', catalogoController.getPaises);
-router.post('/paises', catalogoController.crearPais);
-router.put('/paises/:id', catalogoController.actualizarPais);
-router.delete('/paises/:id', catalogoController.eliminarPais);
+router.post('/paises', authorize(['admin']), catalogoController.crearPais);
+router.put('/paises/:id', authorize(['admin']), catalogoController.actualizarPais);
+router.patch('/paises/:id/estado', authorize(['admin']), catalogoController.cambiarEstadoPais);
+router.delete('/paises/:id', authorize(['admin']), catalogoController.eliminarPais);
 router.get('/departamentos', catalogoController.getDepartamentos);
 router.get('/departamentos/:idPais', catalogoController.getDepartamentos);
-router.post('/departamentos', catalogoController.crearDepartamento);
-router.put('/departamentos/:id', catalogoController.actualizarDepartamento);
-router.delete('/departamentos/:id', catalogoController.eliminarDepartamento);
+router.post('/departamentos', authorize(['admin']), catalogoController.crearDepartamento);
+router.put('/departamentos/:id', authorize(['admin']), catalogoController.actualizarDepartamento);
+router.patch('/departamentos/:id/estado', authorize(['admin']), catalogoController.cambiarEstadoDepartamento);
+router.delete('/departamentos/:id', authorize(['admin']), catalogoController.eliminarDepartamento);
 router.get('/municipios/:idDepartamento', catalogoController.getMunicipios);
-router.post('/municipios', catalogoController.crearMunicipio);
-router.put('/municipios/:id', catalogoController.actualizarMunicipio);
-router.delete('/municipios/:id', catalogoController.eliminarMunicipio);
+router.post('/municipios', authorize(['admin']), catalogoController.crearMunicipio);
+router.put('/municipios/:id', authorize(['admin']), catalogoController.actualizarMunicipio);
+router.patch('/municipios/:id/estado', authorize(['admin']), catalogoController.cambiarEstadoMunicipio);
+router.delete('/municipios/:id', authorize(['admin']), catalogoController.eliminarMunicipio);
 router.get('/tipos-identificacion', catalogoController.getTiposIdentificacion);
 router.get('/sexos', catalogoController.getSexos);
 router.get('/grados', catalogoController.getGrados);
@@ -101,21 +114,25 @@ router.get('/reportes/estadisticas', reporteController.getEstadisticasGenerales)
 router.get('/reportes/tendencias-matricula', reporteController.getTendenciasMatricula);
 
 // ==================== ROLES ====================
-router.get('/roles', administracionController.getRoles);
-router.post('/roles', administracionController.crearRol);
-router.put('/roles/:id', administracionController.actualizarRol);
-router.delete('/roles/:id', administracionController.eliminarRol);
+router.get('/roles', authorize(['admin']), administracionController.getRoles);
+router.post('/roles', authorize(['admin']), administracionController.crearRol);
+router.put('/roles/:id', authorize(['admin']), administracionController.actualizarRol);
+router.delete('/roles/:id', authorize(['admin']), administracionController.eliminarRol);
 
 // ==================== PERMISOS ====================
-router.get('/roles/:idRol/permisos', administracionController.getPermisosPorRol);
-router.post('/permisos', administracionController.guardarPermiso);
+router.get('/roles/:idRol/permisos', authorize(['admin']), administracionController.getPermisosPorRol);
+router.post('/permisos', authorize(['admin']), administracionController.guardarPermiso);
 
 // ==================== USUARIOS ====================
-router.get('/usuarios', administracionController.getUsuarios);
-router.post('/usuarios', administracionController.crearUsuario);
-router.put('/usuarios/:id', administracionController.actualizarUsuario);
-router.patch('/usuarios/:id/estado', administracionController.cambiarEstadoUsuario);
-router.get('/usuarios/accesos', administracionController.getAccesosUsuarios);
+router.get('/usuarios', authorize(['admin']), administracionController.getUsuarios);
+router.post('/usuarios', authorize(['admin']), administracionController.crearUsuario);
+router.put('/usuarios/:id', authorize(['admin']), administracionController.actualizarUsuario);
+router.patch('/usuarios/:id/estado', authorize(['admin']), administracionController.cambiarEstadoUsuario);
+router.delete('/usuarios/:id', authorize(['admin']), administracionController.eliminarUsuario);
+router.get('/usuarios/persona/:id', authorize(['admin']), administracionController.getUsuarioPorPersona);
+router.get('/usuarios/accesos', authorize(['admin']), administracionController.getAccesosUsuarios);
+// Envío/reenvío de credenciales
+router.post('/usuarios/enviar-credenciales', authorize(['admin']), administracionController.enviarCredencialesUsuario);
 // Recuperación de contraseña
 router.post('/usuarios/recuperacion', administracionController.notificarRecuperacionPassword);
 router.get('/usuarios/recuperaciones', administracionController.getRecuperacionesPassword);
@@ -127,7 +144,7 @@ router.post('/password-reset/confirm', administracionController.confirmarResetPa
 
 // ==================== CONFIGURACIÓN ====================
 router.get('/configuracion', administracionController.getConfiguracion);
-router.post('/configuracion', administracionController.guardarConfiguracion);
+router.post('/configuracion', authorize(['admin']), administracionController.guardarConfiguracion);
 
 // ==================== MENSAJERÍA ====================
 router.post('/mensajes/conversaciones', mensajeController.crearConversacion);
@@ -136,5 +153,17 @@ router.get('/mensajes/inbox/:idPersona', mensajeController.getInbox);
 router.get('/mensajes/conversacion/:id', mensajeController.getConversacion);
 router.post('/mensajes/marcar-leido', mensajeController.marcarLeido);
 router.get('/mensajes/notificaciones/:idPersona', mensajeController.getNotificaciones);
+router.delete('/mensajes/:id', mensajeController.borrarMensaje);
+router.delete('/mensajes/conversacion/:id', mensajeController.borrarConversacion);
+
+// ==================== SOPORTE ====================
+router.post('/soporte/contacto', soporteController.enviarContacto);
+router.get('/soporte/solicitudes', soporteController.listarSolicitudes);
+router.patch('/soporte/solicitudes/:id/estado', soporteController.actualizarEstado);
+
+// ==================== LOGS DOCUMENTOS ====================
+router.post('/logs/documentos', logController.registrarEventoDocumento);
 
 module.exports = router;
+// Bootstrap de rol admin: si no existe ningún admin, permite al usuario actual autoasignarse admin
+router.post('/admin/bootstrap', administracionController.bootstrapAdmin);

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Container, Row, Col, Card, Table, Form, Button, Badge, Alert, Tabs, Tab, Spinner, ProgressBar, ListGroup } from 'react-bootstrap';
+import AutoDismissAlert from './common/AutoDismissAlert';
 import api from '../services/api';
 
 const DashboardDocente = ({ usuario }) => {
@@ -17,6 +18,8 @@ const DashboardDocente = ({ usuario }) => {
   const [repError, setRepError] = useState('');
   const [reporteAsignatura, setReporteAsignatura] = useState(null);
   const [vistaLista, setVistaLista] = useState('todos'); // todos | aprobados | reprobados | pendientes
+  const [noti, setNoti] = useState({ variant: 'info', message: '', delay: 4000 });
+  const notify = (variant, message, delay = 4000) => setNoti({ variant, message, delay });
 
   // Asistencia local
   const [asistenciaCursoSel, setAsistenciaCursoSel] = useState('');
@@ -69,11 +72,11 @@ const DashboardDocente = ({ usuario }) => {
 
   const buscarEstudiantes = async () => {
     if (!cursoSel) {
-      alert('Por favor seleccione un curso');
+      notify('warning', 'Por favor seleccione un curso');
       return;
     }
     if (!asignaturaSel) {
-      alert('Por favor seleccione una asignatura');
+      notify('warning', 'Por favor seleccione una asignatura');
       return;
     }
 
@@ -118,7 +121,7 @@ const DashboardDocente = ({ usuario }) => {
       setCalificados(cal);
     } catch (error) {
       console.error('Error:', error);
-      alert('Error al buscar estudiantes');
+      notify('danger', 'Error al buscar estudiantes');
     }
   };
 
@@ -155,9 +158,10 @@ const DashboardDocente = ({ usuario }) => {
   const enviarMensaje = async () => {
     try {
       if (!msgTexto.trim()) {
-        alert('Escriba un mensaje');
+        notify('warning', 'Escriba un mensaje antes de enviar');
         return;
       }
+      notify('info', 'Procesando su solicitud...');
       setMsgEnviando(true);
       let destinatarios = msgDestinatarios.slice();
       if (msgCursoSel && destinatarios.length === 0) {
@@ -172,7 +176,7 @@ const DashboardDocente = ({ usuario }) => {
         destinatarios
       });
       const id_conversacion = respConv.id_conversacion;
-      await api.enviarMensaje({
+      const sendRes = await api.enviarMensaje({
         id_conversacion,
         remitente_persona_id: usuario.id_persona || usuario.id_persona_est || usuario.id,
         contenido: msgTexto,
@@ -182,9 +186,23 @@ const DashboardDocente = ({ usuario }) => {
       setMsgAdjuntoUrl('');
       setMsgDestinatarios([]);
       cargarInbox();
-      alert('Mensaje enviado');
+      if (sendRes && sendRes.previewUrl) {
+        notify(
+          'success',
+          (
+            <>
+              <i className="bi bi-envelope-paper me-2"></i>
+              Mensaje enviado. Vista de correo (pruebas):{' '}
+              <a href={sendRes.previewUrl} target="_blank" rel="noreferrer">abrir</a>
+            </>
+          ),
+          6000
+        );
+      } else {
+        notify('success', 'Mensaje enviado correctamente');
+      }
     } catch (e) {
-      alert(e.message || 'Error enviando mensaje');
+      notify('danger', (e?.message ? e.message : 'No se pudo completar la acción: error enviando mensaje'));
     } finally {
       setMsgEnviando(false);
     }
@@ -214,11 +232,12 @@ const DashboardDocente = ({ usuario }) => {
   const responderMensaje = async () => {
     try {
       if (!convSel || !msgTexto.trim()) {
-        alert('Escriba un mensaje');
+        notify('warning', 'Escriba un mensaje antes de enviar');
         return;
       }
+      notify('info', 'Procesando su solicitud...');
       setMsgEnviando(true);
-      await api.enviarMensaje({
+      const sendRes = await api.enviarMensaje({
         id_conversacion: convSel.id_conversacion,
         remitente_persona_id: usuario.id_persona || usuario.id_persona_est || usuario.id,
         contenido: msgTexto,
@@ -229,8 +248,23 @@ const DashboardDocente = ({ usuario }) => {
       // Recargar conversación e inbox
       await abrirConversacion(convSel);
       await cargarInbox();
+      if (sendRes && sendRes.previewUrl) {
+        notify(
+          'success',
+          (
+            <>
+              <i className="bi bi-envelope-paper me-2"></i>
+              Respuesta enviada. Vista de correo (pruebas):{' '}
+              <a href={sendRes.previewUrl} target="_blank" rel="noreferrer">abrir</a>
+            </>
+          ),
+          6000
+        );
+      } else {
+        notify('success', 'Mensaje enviado correctamente');
+      }
     } catch (e) {
-      alert(e.message || 'Error enviando respuesta');
+      notify('danger', (e?.message ? e.message : 'No se pudo completar la acción: error enviando respuesta'));
     } finally {
       setMsgEnviando(false);
     }
@@ -261,7 +295,7 @@ const DashboardDocente = ({ usuario }) => {
       }
     } catch (error) {
       console.error('Error:', error);
-      alert('Error al cargar estudiantes del curso');
+      notify('danger', 'No se pudo cargar los estudiantes: conexión o servidor');
     } finally {
       setAsistLoading(false);
     }
@@ -269,16 +303,16 @@ const DashboardDocente = ({ usuario }) => {
 
   const guardarAsistenciaLocal = () => {
     if (!asistenciaCursoSel) {
-      alert('Seleccione un curso');
+      notify('warning', 'Seleccione un curso');
       return;
     }
     localStorage.setItem(asistenciaKey(usuario.id, asistenciaCursoSel, asistenciaFecha), JSON.stringify(asistencia));
-    alert('Asistencia guardada localmente');
+    notify('success', 'Asistencia guardada correctamente');
   };
 
   const exportarAsistenciaCSV = () => {
     if (!asistenciaCursoSel || !estudiantes.length) {
-      alert('Seleccione curso y cargue estudiantes');
+      notify('warning', 'Seleccione curso y cargue estudiantes');
       return;
     }
     let csv = 'Documento,Estudiante,Presente\n';
@@ -303,7 +337,7 @@ const DashboardDocente = ({ usuario }) => {
 
   const guardarNotaRapida = () => {
     if (!notaCursoSel || !notaEstSel || !notaTexto.trim()) {
-      alert('Seleccione curso, estudiante y escriba la nota');
+      notify('warning', 'Seleccione curso, estudiante y escriba la nota');
       return;
     }
     const curso = cursos.find(c => String(c.id_curso) === String(notaCursoSel));
@@ -323,8 +357,13 @@ const DashboardDocente = ({ usuario }) => {
   };
 
   const borrarNotaRapida = (id) => {
+    if (!window.confirm('¿Está seguro que desea eliminar esta nota rápida?')) {
+      notify('warning', 'Operación cancelada por el usuario');
+      return;
+    }
     const lista = notasRapidas.filter(n => n.id !== id);
     guardarNotasLocal(lista);
+    notify('success', 'Nota rápida eliminada correctamente');
   };
 
   // Mensajería rápida
@@ -343,29 +382,31 @@ const DashboardDocente = ({ usuario }) => {
     try {
       await navigator.clipboard.writeText(mensajeCurso);
       setMensajeCopiado(true);
+      notify('success', 'Mensaje copiado al portapapeles');
     } catch (e) {
-      alert('No se pudo copiar el mensaje');
+      notify('danger', 'No se pudo copiar el mensaje');
     }
   };
 
   const guardarNota = async (idMatricula, calificacion) => {
     if (!asignaturaSel) {
-      alert('Por favor seleccione una asignatura');
+      notify('warning', 'Por favor seleccione una asignatura');
       return;
     }
 
   if (!calificacion || calificacion.trim() === '') {
-    alert('Por favor ingrese una calificación');
+    notify('warning', 'Por favor ingrese una calificación');
     return;
   }
 
   const notaNum = parseFloat(calificacion);
   if (isNaN(notaNum) || notaNum < 0 || notaNum > 5) {
-    alert('La calificación debe estar entre 0 y 5');
+    notify('warning', 'La calificación debe estar entre 0 y 5');
     return;
   }
 
   try {
+    notify('info', 'Procesando su solicitud...');
     const resultado = await api.registrarNota({
       id_matricula: idMatricula,
       id_asignatura: asignaturaSel,
@@ -374,7 +415,7 @@ const DashboardDocente = ({ usuario }) => {
     });
     
     if (resultado.success) {
-      alert(`✅ ${resultado.message}\nCalificación: ${resultado.calificacion}\nEstado: ${resultado.estado}`);
+      notify('success', `Cambios guardados correctamente. Calificación: ${resultado.calificacion} • Estado: ${resultado.estado}`);
       // Limpiar el input
       document.getElementById(`nota-${idMatricula}`).value = '';
       // Re-cargar calificaciones del estudiante y actualizar listas
@@ -415,11 +456,11 @@ const DashboardDocente = ({ usuario }) => {
         }
       } catch (_) {}
     } else {
-      alert(`❌ ${resultado.error}`);
+      notify('danger', `No se pudo completar la acción: ${resultado.error}`);
     }
   } catch (error) {
     console.error('Error:', error);
-    alert('❌ Error al guardar nota: ' + error.message);
+    notify('danger', 'No se pudo completar la acción: ' + (error?.message || 'Error al guardar nota'));
   }
   // Utilidades de resumen y exportación
   const exportarCSVVista = (tipo, lista) => {
@@ -444,6 +485,14 @@ const DashboardDocente = ({ usuario }) => {
 
   return (
     <Container className="mt-4 fade-in">
+      <div style={{ position: 'fixed', top: 16, right: 16, width: 360, zIndex: 2000 }}>
+        <AutoDismissAlert
+          variant={noti.variant}
+          message={noti.message}
+          delay={noti.delay}
+          onClose={() => setNoti(n => ({ ...n, message: '' }))}
+        />
+      </div>
       <Alert variant="success" className="shadow-sm">
         <Row className="align-items-center">
           <Col>
@@ -606,20 +655,48 @@ const DashboardDocente = ({ usuario }) => {
 
               {convSel && (
                 <Card className="shadow-sm">
-                  <Card.Header className="bg-primary text-white">
+                <Card.Header className="bg-primary text-white">
+                  <div className="d-flex justify-content-between align-items-center">
                     <h6 className="mb-0"><i className="bi bi-chat-left-text me-2"></i>Conversación #{convSel.id_conversacion}</h6>
-                  </Card.Header>
+                    <Button variant="outline-light" size="sm" onClick={async()=>{
+                      try {
+                        const pid = usuario.id_persona || usuario.id_persona_est || usuario.id;
+                        await api.eliminarConversacion(convSel.id_conversacion, pid);
+                        setConvSel(null);
+                        setConvMensajes([]);
+                        await cargarInbox();
+                      } catch(e){/* noop */}
+                    }}>
+                      <i className="bi bi-trash me-1"></i>Eliminar
+                    </Button>
+                  </div>
+                </Card.Header>
                   <Card.Body>
                     <div className="mb-3" style={{maxHeight: '280px', overflowY: 'auto'}}>
-                      {convMensajes.map(m => (
-                        <div key={m.id_mensaje} className={`mb-2 ${Number(m.remitente_persona_id) === Number(usuario.id_persona || usuario.id_persona_est || usuario.id) ? 'text-end' : ''}`}>
-                          <div className="small text-muted">{new Date(m.fecha_envio).toLocaleString()}</div>
-                          <div className={`p-2 rounded ${Number(m.remitente_persona_id) === Number(usuario.id_persona || usuario.id_persona_est || usuario.id) ? 'bg-primary text-white d-inline-block' : 'bg-light d-inline-block'}`}>{m.contenido}</div>
-                          {m.adjunto_url && (
-                            <div className="mt-1"><a href={m.adjunto_url} target="_blank" rel="noreferrer">Adjunto</a></div>
-                          )}
-                        </div>
-                      ))}
+                      {convMensajes.map(m => {
+                        const soyYo = Number(m.remitente_persona_id) === Number(usuario.id_persona || usuario.id_persona_est || usuario.id);
+                        return (
+                          <div key={m.id_mensaje} className={`mb-2 ${soyYo ? 'text-end' : ''}`}>
+                            <div className="small text-muted">{new Date(m.fecha_envio).toLocaleString()} {soyYo ? '· Tú' : ''}</div>
+                            <div className={`p-2 rounded ${soyYo ? 'bg-primary text-white d-inline-block' : 'bg-light d-inline-block'}`}>{m.contenido}</div>
+                            <div className="mt-1 d-inline-flex gap-2 align-items-center">
+                              {m.adjunto_url && (
+                                <a href={m.adjunto_url} target="_blank" rel="noreferrer">Adjunto</a>
+                              )}
+                              <Button variant="outline-danger" size="sm" onClick={async()=>{
+                                try {
+                                  const pid = usuario.id_persona || usuario.id_persona_est || usuario.id;
+                                  await api.eliminarMensaje(m.id_mensaje, pid);
+                                  await abrirConversacion(convSel);
+                                  await cargarInbox();
+                                } catch(e){ /* noop */ }
+                              }}>
+                                <i className="bi bi-trash"></i>
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                     <Form.Group className="mb-2">
                       <Form.Control as="textarea" rows={3} placeholder="Escribe una respuesta..." value={msgTexto} onChange={(e) => setMsgTexto(e.target.value)} />
@@ -813,7 +890,7 @@ const DashboardDocente = ({ usuario }) => {
                                 if (nota) {
                                   guardarNota(est.id_matricula, nota);
                                 } else {
-                                  alert('Ingrese una calificación');
+                                  notify('warning', 'Ingrese una calificación');
                                 }
                               }}
                             >
@@ -1223,7 +1300,7 @@ const DashboardDocente = ({ usuario }) => {
                     size="sm"
                     onClick={async () => {
                       if (!cursoSel || !asignaturaSel) {
-                        alert('Seleccione curso y asignatura');
+                        notify('warning', 'Seleccione curso y asignatura');
                         return;
                       }
                       try {

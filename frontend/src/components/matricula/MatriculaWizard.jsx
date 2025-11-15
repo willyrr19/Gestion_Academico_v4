@@ -17,6 +17,9 @@ const MatriculaWizard = ({ onBack }) => {
   const [mensaje, setMensaje] = useState('');
   const [error, setError] = useState('');
   const [finalizada, setFinalizada] = useState(false);
+  const [usuarioPlataforma, setUsuarioPlataforma] = useState({ creado: false });
+  const [credenciales, setCredenciales] = useState({ estado: '', previewUrl: null });
+  const [reenviando, setReenviando] = useState(false);
 
   const [catalogos, setCatalogos] = useState({
     tiposId: [], sexos: [], paises: [], departamentos: [], municipios: [], grados: [], cursos: []
@@ -166,6 +169,8 @@ const MatriculaWizard = ({ onBack }) => {
       });
       if (res.success) {
         setMensaje(`Matrícula registrada: Nº ${res.numero_matricula}`);
+        setUsuarioPlataforma({ creado: !!res.usuario_creado });
+        setCredenciales(res.credenciales || { estado: '', previewUrl: null });
         setFinalizada(true);
       } else {
         setError(res.error || 'Error al registrar la matrícula');
@@ -240,6 +245,51 @@ const MatriculaWizard = ({ onBack }) => {
         <AutoDismissAlert variant="success" delay={4000} onClose={() => setMensaje('')}>
           <i className="bi bi-check-circle me-2"></i>{mensaje}
         </AutoDismissAlert>
+      )}
+
+      {finalizada && (
+        <Alert variant="info" className="mt-2" role="status">
+          <div className="d-flex flex-column gap-1">
+            <div>
+              <i className="bi bi-person-badge me-2" aria-hidden="true"></i>
+              Usuario de plataforma: {usuarioPlataforma.creado ? 'CREADO' : 'EXISTENTE/NO CREADO'}
+            </div>
+            {usuarioPlataforma.creado && (
+              <div>
+                <i className="bi bi-shield-lock me-2" aria-hidden="true"></i>
+                Estado de credenciales: {credenciales?.estado || 'desconocido'}
+                {credenciales?.previewUrl && (
+                  <>
+                    {' '}| Vista de correo (pruebas): 
+                    <a href={credenciales.previewUrl} target="_blank" rel="noreferrer">abrir</a>
+                  </>
+                )}
+              </div>
+            )}
+            <div className="mt-2">
+              <Button
+                variant="outline-primary"
+                size="sm"
+                aria-label="Reenviar credenciales"
+                disabled={reenviando}
+                onClick={async () => {
+                  setReenviando(true);
+                  try {
+                    const r = await api.enviarCredencialesUsuario({ documento: personal.numero_identificacion });
+                    setCredenciales({ estado: 'enviadas', previewUrl: r.previewUrl || null });
+                    setMensaje('Credenciales reenviadas correctamente');
+                  } catch (err) {
+                    setError(err.message || 'No fue posible reenviar credenciales');
+                  } finally {
+                    setReenviando(false);
+                  }
+                }}
+              >
+                {reenviando ? (<><Spinner animation="border" size="sm" className="me-2"/>Reenviando...</>) : (<><i className="bi bi-envelope-arrow-up me-2"></i>Reenviar credenciales</>)}
+              </Button>
+            </div>
+          </div>
+        </Alert>
       )}
 
       {/* Paso 1: Información Personal */}
